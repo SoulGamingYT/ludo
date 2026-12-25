@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,10 +31,15 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.LudoRepository
 import com.example.data.attemptAutoSignIn
+import com.example.data.isFirebaseConfigured
 import com.example.data.signOutGoogle
 import com.example.game3d.LudoGLSurfaceView
+import com.example.game3d.LudoGameEngine
+import com.example.game3d.LudoGameState
 import com.example.game3d.LudoRenderer
+import com.example.game3d.SeatType
 import com.example.game3d.SoundAndHaptics
+import com.example.game3d.TurnPhase
 import com.example.ui.AppScreen
 import com.example.ui.AuthScreen
 import com.example.ui.GameHudOverlay
@@ -44,6 +51,9 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,47 +71,250 @@ class MainActivity : ComponentActivity() {
 private fun AppNavigation() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    val firebaseReady = remember(context) { isFirebaseConfigured(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Exception) {
+            null
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                scope = scope,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-                onUnauthenticated = { },
-            )
+    var currentUser by remember(firebaseReady) {
+        mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
+    }
+    var playOfflineWithoutFirebase by remember { mutableStateOf(false) }
+
+    if (firebaseReady) {
+        DisposableEffect(Unit) {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        }
+
+        LaunchedEffect(credentialManager) {
+            val cm = credentialManager ?: return@LaunchedEffect
+            if (Firebase.auth.currentUser == null) {
+                attemptAutoSignIn(
+                    context = context,
+                    credentialManager = cm,
+                    scope = scope,
+                    onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                    onUnauthenticated = { },
+                )
+            }
         }
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-    } else {
-        val uid = user.uid
-        val displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Player"
-        key(uid) {
-            AuthenticatedLudoHost(
-                currentUserId = uid,
-                initialDisplayName = displayName,
-                onSignOut = {
-                    signOutGoogle(credentialManager, scope) {
-                        currentUser = null
-                    }
+    when {
+        !firebaseReady && playOfflineWithoutFirebase -> {
+            OfflineLudoHost(onExit = { playOfflineWithoutFirebase = false })
+        }
+
+        user == null -> {
+            AuthScreen(
+                isFirebaseConfigured = firebaseReady,
+                onAuthSuccess = {
+                    if (firebaseReady) currentUser = Firebase.auth.currentUser
+                },
+                onPlayOffline = if (!firebaseReady) {
+                    { playOfflineWithoutFirebase = true }
+                } else {
+                    null
                 },
             )
         }
+
+        else -> {
+            val uid = user.uid
+            val displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Player"
+            key(uid) {
+                AuthenticatedLudoHost(
+                    currentUserId = uid,
+                    initialDisplayName = displayName,
+                    onSignOut = {
+                        signOutGoogle(credentialManager, scope) {
+                            currentUser = null
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Local-only 3D Ludo session used when a build omits google-services.json so the app remains playable offline. */
+@Composable
+private fun OfflineLudoHost(onExit: () -> Unit) {
+    BackHandler(onBack = onExit)
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    fun newOfflineState(): LudoGameState {
+        val seatTypes = LudoGameEngine.buildLocalSeatTypes(humanCount = 1, totalPlayers = 4)
+        val seatNames = listOf("You", "Emerald AI", "Amber AI", "Sapphire AI")
+        return LudoGameState(
+            seatTypes = seatTypes,
+            seatNames = seatNames,
+            currentTurn = 0,
+            turnPhase = TurnPhase.ROLL,
+        )
+    }
+
+    var gameState by remember { mutableStateOf(newOfflineState()) }
+    var isDiceAnimating by remember { mutableStateOf(false) }
+    var isPawnAnimating by remember { mutableStateOf(false) }
+    var isMuted by remember { mutableStateOf(false) }
+    var bannerMessage by remember { mutableStateOf<String?>("Tap Roll Die or tap the 3D die!") }
+    var cameraResetTick by remember { mutableIntStateOf(0) }
+
+    val soundAndHaptics = remember(context) { SoundAndHaptics(context) }
+    val renderer = remember(soundAndHaptics) { LudoRenderer(soundAndHaptics) }
+    val glView = remember(context, renderer) { LudoGLSurfaceView(context, renderer) }
+
+    fun canActNow(state: LudoGameState): Boolean =
+        !isDiceAnimating &&
+            !isPawnAnimating &&
+            state.turnPhase != TurnPhase.FINISHED &&
+            state.seatTypes[state.currentTurn] == SeatType.HUMAN
+
+    fun triggerRoll(forceFromBot: Boolean = false) {
+        val state = gameState
+        if (state.turnPhase != TurnPhase.ROLL || isDiceAnimating || isPawnAnimating) return
+        if (!forceFromBot && !canActNow(state)) return
+        val next = LudoGameEngine.applyRoll(
+            state = state,
+            diceValue = Random.nextInt(1, 7),
+            seed = Random.nextLong(1L, Long.MAX_VALUE),
+        )
+        isDiceAnimating = true
+        gameState = next
+        if (next.eventMessage.isNotBlank()) bannerMessage = next.eventMessage
+    }
+
+    fun triggerMove(pawnIndex: Int, forceFromBot: Boolean = false) {
+        val state = gameState
+        if (state.turnPhase != TurnPhase.MOVE || isDiceAnimating || isPawnAnimating) return
+        if (!forceFromBot && !canActNow(state)) return
+        val outcome = LudoGameEngine.applyMove(state, pawnIndex) ?: return
+        isPawnAnimating = true
+        gameState = outcome.nextState
+        if (outcome.nextState.eventMessage.isNotBlank()) bannerMessage = outcome.nextState.eventMessage
+    }
+
+    LaunchedEffect(isDiceAnimating, isPawnAnimating, gameState.turnPhase, gameState.currentTurn, gameState.rollSeq, gameState.moveSeq) {
+        val state = gameState
+        if (isDiceAnimating || isPawnAnimating || state.turnPhase == TurnPhase.FINISHED) return@LaunchedEffect
+        if (state.seatTypes[state.currentTurn] == SeatType.BOT) {
+            delay(520L)
+            val live = gameState
+            if (isDiceAnimating || isPawnAnimating || live.seatTypes[live.currentTurn] != SeatType.BOT) return@LaunchedEffect
+            when (live.turnPhase) {
+                TurnPhase.ROLL -> triggerRoll(forceFromBot = true)
+                TurnPhase.MOVE -> {
+                    val choice = LudoGameEngine.chooseBotMove(live)
+                    if (choice >= 0) triggerMove(choice, forceFromBot = true)
+                }
+                TurnPhase.FINISHED -> Unit
+            }
+        } else if (state.turnPhase == TurnPhase.MOVE) {
+            val legal = LudoGameEngine.legalMoves(state)
+            if (legal.size == 1) {
+                delay(260L)
+                if (gameState.rollSeq == state.rollSeq && gameState.turnPhase == TurnPhase.MOVE && canActNow(gameState)) {
+                    triggerMove(legal.first())
+                }
+            }
+        }
+    }
+
+    DisposableEffect(glView) {
+        renderer.onDieTapped = { glView.post { triggerRoll() } }
+        renderer.onPawnTapped = { idx -> glView.post { triggerMove(idx) } }
+        renderer.onDiceAnimationFinished = { glView.post { isDiceAnimating = false } }
+        renderer.onMoveAnimationFinished = { glView.post { isPawnAnimating = false } }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glView.onResume()
+                Lifecycle.Event.ON_PAUSE -> glView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(isMuted) {
+        soundAndHaptics.isMuted = isMuted
+    }
+
+    LaunchedEffect(bannerMessage) {
+        if (bannerMessage != null) {
+            delay(2400L)
+            bannerMessage = null
+        }
+    }
+
+    LaunchedEffect(cameraResetTick) {
+        if (cameraResetTick > 0) {
+            glView.queueEvent { renderer.resetCamera(0) }
+        }
+    }
+
+    val canAct = canActNow(gameState)
+    val legalMoves = if (canAct) LudoGameEngine.legalMoves(gameState).toSet() else emptySet()
+
+    LaunchedEffect(gameState, legalMoves, canAct) {
+        val canRollNow = canAct && gameState.turnPhase == TurnPhase.ROLL
+        glView.queueEvent {
+            renderer.updateGameState(
+                state = gameState,
+                legalMoves = legalMoves,
+                canRoll = canRollNow,
+                isMenuPreview = false,
+                triggerDicePhysics = true,
+            )
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { glView },
+            modifier = Modifier.fillMaxSize(),
+        )
+        GameHudOverlay(
+            state = gameState,
+            isOnline = false,
+            roomCode = null,
+            localSeat = 0,
+            canAct = canAct,
+            legalMovesCount = legalMoves.size,
+            isDiceAnimating = isDiceAnimating,
+            isPawnAnimating = isPawnAnimating,
+            isMuted = isMuted,
+            bannerMessage = bannerMessage,
+            onRollDice = { triggerRoll() },
+            onQuickMove = {
+                if (legalMoves.size == 1) triggerMove(legalMoves.first())
+            },
+            onResetCamera = { cameraResetTick += 1 },
+            onToggleMute = { isMuted = !isMuted },
+            onLeave = onExit,
+            onPlayAgain = {
+                scope.launch {
+                    isDiceAnimating = false
+                    isPawnAnimating = false
+                    gameState = newOfflineState()
+                    cameraResetTick += 1
+                    bannerMessage = "Tap Roll Die or tap the 3D die!"
+                }
+            },
+        )
     }
 }
 
@@ -194,7 +407,7 @@ private fun AuthenticatedLudoHost(
     val legalMoves = viewModel.currentLegalMoves()
 
     LaunchedEffect(gameState, legalMoves, canAct, isMenuPreview) {
-        val canRollNow = canAct && gameState.turnPhase == com.example.game3d.TurnPhase.ROLL
+        val canRollNow = canAct && gameState.turnPhase == TurnPhase.ROLL
         glView.queueEvent {
             renderer.updateGameState(
                 state = gameState,

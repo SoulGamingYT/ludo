@@ -24,4 +24,6 @@
     <string name="player_blue">Sapphire</string>
     <string name="content_desc_lobby_backdrop">Dark walnut game table background</string>
     <string name="content_desc_app_emblem">lodu ludo royal emblem</string>
+    <string name="firebase_missing_notice">Firebase is not configured in this build. Add google-services.json (or set GOOGLE_SERVICES_JSON in GitHub Secrets) to enable Google Sign-In and online multiplayer.</string>
+    <string name="play_offline">Play Offline (vs AI)</string>
 </resources>

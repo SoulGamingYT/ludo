@@ -28,6 +28,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,10 +68,18 @@ import com.example.ui.theme.WalnutSurfaceElevated
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
     modifier: Modifier = Modifier,
+    isFirebaseConfigured: Boolean = true,
+    onPlayOffline: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Exception) {
+            null
+        }
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -194,7 +203,15 @@ fun AuthScreen(
                         textAlign = TextAlign.Center,
                     )
 
-                    if (errorMessage != null) {
+                    if (!isFirebaseConfigured) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.firebase_missing_notice),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ChampagneGold,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else if (errorMessage != null) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = errorMessage.orEmpty(),
@@ -208,11 +225,16 @@ fun AuthScreen(
 
                     Button(
                         onClick = {
+                            val cm = credentialManager
+                            if (cm == null) {
+                                errorMessage = "Google Sign-In is unavailable on this device."
+                                return@Button
+                            }
                             isLoading = true
                             errorMessage = null
                             onGoogleSignInClicked(
                                 context = context,
-                                credentialManager = credentialManager,
+                                credentialManager = cm,
                                 scope = scope,
                                 onAuthSuccess = {
                                     isLoading = false
@@ -227,11 +249,12 @@ fun AuthScreen(
                                 },
                             )
                         },
-                        enabled = !isLoading,
+                        enabled = !isLoading && isFirebaseConfigured,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BurnishedGold,
                             contentColor = ObsidianBg,
-                            disabledContainerColor = BurnishedGold.copy(alpha = 0.5f),
+                            disabledContainerColor = BurnishedGold.copy(alpha = 0.35f),
+                            disabledContentColor = ObsidianBg.copy(alpha = 0.7f),
                         ),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -255,6 +278,32 @@ fun AuthScreen(
                             Text(
                                 text = stringResource(R.string.sign_in_google),
                                 style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+
+                    if (!isFirebaseConfigured && onPlayOffline != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = onPlayOffline,
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("play_offline_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Casino,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.play_offline),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ChampagneGold,
                             )
                         }
                     }
