@@ -1,2 +1,2 @@
 # ludo
-ludo
+ludo Premium
