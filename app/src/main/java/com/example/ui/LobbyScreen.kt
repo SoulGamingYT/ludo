@@ -1,0 +1,610 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.LudoMatch
+import com.example.data.UiState
+import com.example.data.UserProfile
+import com.example.ui.theme.BurnishedGold
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.GlassBorder
+import com.example.ui.theme.IvoryText
+import com.example.ui.theme.LudoEmerald
+import com.example.ui.theme.LudoSapphire
+import com.example.ui.theme.MutedIvory
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.VelvetSurface
+import com.example.ui.theme.WalnutSurfaceElevated
+import com.example.ui.theme.WalnutSurfaceHigh
+
+@Composable
+fun LobbyScreen(
+    displayName: String,
+    profileState: UiState<UserProfile?>,
+    openLobbiesState: UiState<List<LudoMatch>>,
+    preferredPlayerCount: Int,
+    isBusy: Boolean,
+    errorMessage: String?,
+    onSelectPlayerCount: (Int) -> Unit,
+    onQuickMatch: () -> Unit,
+    onCreatePrivateRoom: () -> Unit,
+    onJoinByCode: (String) -> Unit,
+    onStartLocalMatch: (humans: Int, total: Int) -> Unit,
+    onDismissError: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showJoinDialog by remember { mutableStateOf(false) }
+    var showLocalDialog by remember { mutableStateOf(false) }
+
+    val profile = (profileState as? UiState.Success)?.data
+    val rating = profile?.rating ?: 1000L
+    val wins = profile?.wins ?: 0L
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Subtle gradient veil allowing live orbiting 3D board to shine right through the top half!
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to ObsidianBg.copy(alpha = 0.72f),
+                        0.28f to ObsidianBg.copy(alpha = 0.14f),
+                        0.50f to ObsidianBg.copy(alpha = 0.56f),
+                        0.72f to ObsidianBg.copy(alpha = 0.90f),
+                        1f to ObsidianBg.copy(alpha = 0.98f),
+                    ),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .widthIn(max = 600.dp)
+                .align(Alignment.Center)
+                .padding(horizontal = 16.dp),
+        ) {
+            // Compact Top Player Header
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = VelvetSurface.copy(alpha = 0.84f),
+                border = BorderStroke(1.dp, GlassBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = BurnishedGold,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = displayName.firstOrNull()?.uppercase() ?: "P",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ObsidianBg,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = IvoryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "$rating ELO · $wins Wins",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MutedIvory,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.testTag("sign_out_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = stringResource(R.string.sign_out),
+                            tint = MutedIvory,
+                        )
+                    }
+                }
+            }
+
+            // Open showcase window letting the live 3D rotating Ludo board breathe!
+            Column(
+                modifier = Modifier
+                    .weight(0.68f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.displayMedium,
+                    color = ChampagneGold,
+                )
+            }
+
+            // Primary Controls Panel
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+                color = VelvetSurface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, GlassBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1.32f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    // 2P / 4P Seat Mode Toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Table Size",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MutedIvory,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerCountPill(
+                                label = "2 Players",
+                                selected = preferredPlayerCount == 2,
+                                onClick = { onSelectPlayerCount(2) },
+                                tag = "player_count_2",
+                            )
+                            PlayerCountPill(
+                                label = "4 Players",
+                                selected = preferredPlayerCount == 4,
+                                onClick = { onSelectPlayerCount(4) },
+                                tag = "player_count_4",
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Hero Quick Match Button
+                    Button(
+                        onClick = onQuickMatch,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BurnishedGold,
+                            contentColor = ObsidianBg,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("quick_match_button"),
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = ObsidianBg,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${stringResource(R.string.quick_match)} · ${preferredPlayerCount}P",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Secondary actions row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LobbyActionCard(
+                            icon = Icons.Rounded.AddCircleOutline,
+                            label = "Host",
+                            accent = LudoEmerald,
+                            onClick = onCreatePrivateRoom,
+                            modifier = Modifier.weight(1f).testTag("create_room_button"),
+                        )
+                        LobbyActionCard(
+                            icon = Icons.Rounded.Key,
+                            label = "Code",
+                            accent = LudoSapphire,
+                            onClick = { showJoinDialog = true },
+                            modifier = Modifier.weight(1f).testTag("join_code_button"),
+                        )
+                        LobbyActionCard(
+                            icon = Icons.Rounded.SmartToy,
+                            label = "Local",
+                            accent = ChampagneGold,
+                            onClick = { showLocalDialog = true },
+                            modifier = Modifier.weight(1f).testTag("local_match_button"),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Live Open Tables List (Firestore real-time matchmaking)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.online_lobbies),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = IvoryText,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    when (openLobbiesState) {
+                        is UiState.Loading -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    color = BurnishedGold,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+
+                        is UiState.Error -> {
+                            Text(
+                                text = openLobbiesState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MutedIvory,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+
+                        is UiState.Success -> {
+                            val lobbies = openLobbiesState.data
+                            if (lobbies.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = WalnutSurfaceElevated,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.no_open_tables),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MutedIvory,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                }
+                            } else {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 6.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(lobbies, key = { it.id }) { room ->
+                                        OpenLobbyRow(
+                                            match = room,
+                                            onJoin = { onJoinByCode(room.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+
+    if (showJoinDialog) {
+        JoinByCodeDialog(
+            onDismiss = { showJoinDialog = false },
+            onJoin = { code ->
+                showJoinDialog = false
+                onJoinByCode(code)
+            },
+        )
+    }
+
+    if (showLocalDialog) {
+        LocalModeDialog(
+            totalPlayers = preferredPlayerCount,
+            onDismiss = { showLocalDialog = false },
+            onSelect = { humans, total ->
+                showLocalDialog = false
+                onStartLocalMatch(humans, total)
+            },
+        )
+    }
+
+    if (errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = onDismissError,
+            containerColor = WalnutSurfaceElevated,
+            title = { Text("Matchmaking Notice", color = ChampagneGold) },
+            text = { Text(errorMessage, color = IvoryText) },
+            confirmButton = {
+                TextButton(onClick = onDismissError) {
+                    Text("OK", color = BurnishedGold)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlayerCountPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) BurnishedGold else WalnutSurfaceHigh,
+        border = BorderStroke(1.dp, if (selected) ChampagneGold else GlassBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) ObsidianBg else IvoryText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LobbyActionCard(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = WalnutSurfaceElevated,
+        border = BorderStroke(1.dp, GlassBorder),
+        modifier = modifier
+            .height(64.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = IvoryText)
+        }
+    }
+}
+
+@Composable
+private fun OpenLobbyRow(
+    match: LudoMatch,
+    onJoin: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = WalnutSurfaceElevated,
+        border = BorderStroke(1.dp, GlassBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = match.seatNames.firstOrNull().orEmpty().ifBlank { "Open Table" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = IvoryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Code ${match.roomCode} · ${match.memberUids.size}/${match.maxPlayers} seated",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MutedIvory,
+                )
+            }
+            Button(
+                onClick = onJoin,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = WalnutSurfaceHigh,
+                    contentColor = ChampagneGold,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier.height(48.dp),
+            ) {
+                Text("Join", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun JoinByCodeDialog(
+    onDismiss: () -> Unit,
+    onJoin: (String) -> Unit,
+) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WalnutSurfaceElevated,
+        title = { Text("Join Private Room", color = ChampagneGold) },
+        text = {
+            OutlinedTextField(
+                value = code,
+                onValueChange = { if (it.length <= 6) code = it.uppercase() },
+                label = { Text("6-Character Room Code") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = BurnishedGold,
+                    unfocusedBorderColor = GlassBorder,
+                    focusedTextColor = IvoryText,
+                    unfocusedTextColor = IvoryText,
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("room_code_input"),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onJoin(code) },
+                enabled = code.trim().length >= 4,
+                colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),
+                modifier = Modifier.testTag("confirm_join_room_button"),
+            ) {
+                Text("Join Table")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = MutedIvory) }
+        },
+    )
+}
+
+@Composable
+private fun LocalModeDialog(
+    totalPlayers: Int,
+    onDismiss: () -> Unit,
+    onSelect: (humans: Int, total: Int) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WalnutSurfaceElevated,
+        title = { Text("Local 3D Match", color = ChampagneGold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { onSelect(1, 4) },
+                    colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_3_ai_button"),
+                ) {
+                    Text("Solo vs 3 AI (4P)")
+                }
+                OutlinedButton(
+                    onClick = { onSelect(1, 2) },
+                    border = BorderStroke(1.dp, GlassBorder),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_1_ai_button"),
+                ) {
+                    Text("Duel vs 1 AI (2P)", color = IvoryText)
+                }
+                OutlinedButton(
+                    onClick = { onSelect(totalPlayers, totalPlayers) },
+                    border = BorderStroke(1.dp, GlassBorder),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_pass_play_button"),
+                ) {
+                    Text("Pass & Play (${totalPlayers}P)", color = IvoryText)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close", color = MutedIvory) }
+        },
+    )
+}

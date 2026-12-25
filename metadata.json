@@ -1,0 +1,6 @@
+{
+  "name": "lodu ludo",
+  "description": "A 3D Ludo board game rendered with OpenGL ES featuring realistic dice physics, smooth animations, and real-time online multiplayer matchmaking with Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,27 @@
+<resources>
+    <string name="app_name">lodu ludo</string>
+    <string name="tagline">Royal Tabletop · Real-Time Multiplayer</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="quick_match">Quick Match</string>
+    <string name="create_room">Private Room</string>
+    <string name="join_room">Join by Code</string>
+    <string name="play_local">Local Match</string>
+    <string name="roll_dice">Roll Die</string>
+    <string name="start_now">Start Match</string>
+    <string name="fill_bots_start">Start with Bots</string>
+    <string name="leave_match">Leave</string>
+    <string name="play_again">Play Again</string>
+    <string name="back_to_lobby">Back to Lobby</string>
+    <string name="reset_camera">Reset View</string>
+    <string name="toggle_sound">Toggle Sound</string>
+    <string name="waiting_for_players">Waiting for players…</string>
+    <string name="online_lobbies">Open Tables</string>
+    <string name="no_open_tables">No open tables right now. Host one or tap Quick Match!</string>
+    <string name="player_red">Ruby</string>
+    <string name="player_green">Emerald</string>
+    <string name="player_yellow">Amber</string>
+    <string name="player_blue">Sapphire</string>
+    <string name="content_desc_lobby_backdrop">Dark walnut game table background</string>
+    <string name="content_desc_app_emblem">lodu ludo royal emblem</string>
+</resources>

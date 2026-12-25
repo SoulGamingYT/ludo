@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             data.wins is int && data.wins >= 0 &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 &&
+             data.captures is int && data.captures >= 0 &&
+             data.rating is int && data.rating >= 0 && data.rating <= 10000 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMatch(data) {
+      return data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+             data.roomCode.matches('^[A-Z0-9]+$') &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.status in ['waiting', 'playing', 'finished'] &&
+             data.publicMatch is bool &&
+             data.maxPlayers is int && (data.maxPlayers == 2 || data.maxPlayers == 4) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4 &&
+             data.memberUids[0] is string &&
+             data.seatUids is list && data.seatUids.size() == 4 && data.seatUids[0] is string &&
+             data.seatNames is list && data.seatNames.size() == 4 && data.seatNames[0] is string &&
+             data.seatTypes is list && data.seatTypes.size() == 4 &&
+             data.seatTypes[0] in ['human', 'bot', 'empty'] &&
+             data.seatTypes[1] in ['human', 'bot', 'empty'] &&
+             data.seatTypes[2] in ['human', 'bot', 'empty'] &&
+             data.seatTypes[3] in ['human', 'bot', 'empty'] &&
+             data.currentTurn is int && data.currentTurn >= 0 && data.currentTurn <= 3 &&
+             data.turnPhase in ['ROLL', 'MOVE', 'FINISHED'] &&
+             data.lastDiceValue is int && data.lastDiceValue >= 0 && data.lastDiceValue <= 6 &&
+             data.lastDiceSeed is int &&
+             data.consecutiveSixes is int && data.consecutiveSixes >= 0 && data.consecutiveSixes <= 3 &&
+             data.rollSeq is int && data.rollSeq >= 0 &&
+             data.moveSeq is int && data.moveSeq >= 0 &&
+             data.lastMovedPawn is int && data.lastMovedPawn >= -1 && data.lastMovedPawn <= 15 &&
+             data.lastCapturedPawn is int && data.lastCapturedPawn >= -1 && data.lastCapturedPawn <= 15 &&
+             data.pawns is list && data.pawns.size() == 16 && data.pawns[0] is int &&
+             data.winnerSeat is int && data.winnerSeat >= -1 && data.winnerSeat <= 3 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function matchKeys() {
+      return [
+        'roomCode', 'hostUid', 'status', 'publicMatch', 'maxPlayers',
+        'memberUids', 'seatUids', 'seatNames', 'seatTypes',
+        'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
+        'consecutiveSixes', 'rollSeq', 'moveSeq', 'lastMovedPawn',
+        'lastCapturedPawn', 'pawns', 'winnerSeat', 'createdAt', 'updatedAt'
+      ];
+    }
+
+    function immutableMatchFieldsUnchanged() {
+      return incoming().roomCode == existing().roomCode &&
+             incoming().hostUid == existing().hostUid &&
+             incoming().maxPlayers == existing().maxPlayers &&
+             incoming().publicMatch == existing().publicMatch &&
+             incoming().createdAt == existing().createdAt;
+    }
+
+    function isJoinMatchAction() {
+      return existing().status == 'waiting' &&
+             !(request.auth.uid in existing().memberUids) &&
+             existing().memberUids.size() < existing().maxPlayers &&
+             (request.auth.uid in incoming().memberUids) &&
+             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+             incoming().memberUids.hasAll(existing().memberUids) &&
+             incoming().status in ['waiting', 'playing'] &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'status', 'updatedAt'
+             ]);
+    }
+
+    function isHostStartAction() {
+      return existing().status == 'waiting' &&
+             existing().hostUid == request.auth.uid &&
+             incoming().status == 'playing' &&
+             incoming().memberUids == existing().memberUids &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'seatNames', 'seatTypes', 'status', 'updatedAt'
+             ]);
+    }
+
+    function isLeaveWaitingAction() {
+      return existing().status == 'waiting' &&
+             (request.auth.uid in existing().memberUids) &&
+             existing().hostUid != request.auth.uid &&
+             !(request.auth.uid in incoming().memberUids) &&
+             incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+             existing().memberUids.hasAll(incoming().memberUids) &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'updatedAt'
+             ]);
+    }
+
+    function isGameplayTurnAction() {
+      return existing().status == 'playing' &&
+             (request.auth.uid in existing().memberUids) &&
+             incoming().memberUids == existing().memberUids &&
+             incoming().status in ['playing', 'finished'] &&
+             incoming().rollSeq >= existing().rollSeq &&
+             incoming().moveSeq >= existing().moveSeq &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
+               'consecutiveSixes', 'rollSeq', 'moveSeq', 'lastMovedPawn',
+               'lastCapturedPawn', 'pawns', 'winnerSeat', 'status', 'updatedAt'
+             ]);
+    }
+
+    function isSeatForfeitAction() {
+      return existing().status == 'playing' &&
+             (request.auth.uid in existing().memberUids) &&
+             incoming().memberUids == existing().memberUids &&
+             incoming().status in ['playing', 'finished'] &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'seatNames', 'seatTypes', 'currentTurn', 'turnPhase', 'winnerSeat', 'status', 'updatedAt'
+             ]);
+    }
+
+    // --- /users/{userId} (strictly owner-isolated) ---
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'wins', 'gamesPlayed',
+                         'captures', 'rating', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'wins', 'gamesPlayed',
+                         'captures', 'rating', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- /matches/{matchId} (public matchmaking lobbies & member-scoped active games) ---
+    match /matches/{matchId} {
+      allow get: if isSignedIn() &&
+                    isValidId(matchId) &&
+                    (existing().status == 'waiting' || (request.auth.uid in existing().memberUids));
+
+      allow list: if isSignedIn() &&
+                     ((existing().status == 'waiting' && existing().publicMatch == true) ||
+                      (request.auth.uid in existing().memberUids));
+
+      allow create: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       isValidMatch(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'waiting' &&
+                       incoming().memberUids.size() == 1 &&
+                       (request.auth.uid in incoming().memberUids) &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(matchKeys()) &&
+                       incoming().keys().hasOnly(matchKeys());
+
+      allow update: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       isValidMatch(incoming()) &&
+                       existing().status != 'finished' &&
+                       immutableMatchFieldsUnchanged() &&
+                       (
+                         isJoinMatchAction() ||
+                         isHostStartAction() ||
+                         isLeaveWaitingAction() ||
+                         isGameplayTurnAction() ||
+                         isSeatForfeitAction()
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(matchId) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().status == 'waiting';
+    }
+  }
+}

@@ -1,0 +1,502 @@
+package com.example.data
+
+import com.example.game3d.LudoBoardGeometry
+import com.example.game3d.LudoGameState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlin.random.Random
+
+/** Real-time Firestore repository for player profiles, matchmaking lobbies, and synchronized Ludo matches. */
+class LudoRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth,
+) {
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+
+    private fun sanitizeDisplayName(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty().replace(Regex("\\s+"), " ")
+        return trimmed.ifBlank { "Player" }.take(24)
+    }
+
+    private fun generateRoomCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return buildString {
+            repeat(6) { append(chars[Random.nextInt(chars.length)]) }
+        }
+    }
+
+    private fun seatOrderFor(maxPlayers: Int): List<Int> =
+        if (maxPlayers == 2) listOf(0, 2) else listOf(0, 1, 2, 3)
+
+    // --- User Profile ---
+
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        require(uid.isNotBlank()) { "UID must not be blank" }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    suspend fun ensureUserProfile(uid: String, rawName: String?): Result<Unit> {
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed; refusing cross-user write." }
+            val ref = db.collection("users").document(uid)
+            val snap = ref.get().await()
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "userId" to uid,
+                    "displayName" to sanitizeDisplayName(rawName),
+                    "wins" to 0L,
+                    "gamesPlayed" to 0L,
+                    "captures" to 0L,
+                    "rating" to 1000L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                ref.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordMatchResult(uid: String, won: Boolean, capturesEarned: Int): Result<Unit> {
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed; refusing cross-user write." }
+            val deltaRating = if (won) 28L else -8L
+            db.runTransaction { tx ->
+                val ref = db.collection("users").document(uid)
+                val snap = tx.get(ref)
+                val curRating = (snap.getLong("rating") ?: 1000L)
+                val newRating = (curRating + deltaRating).coerceIn(0L, 10000L)
+                tx.update(
+                    ref,
+                    mapOf(
+                        "wins" to FieldValue.increment(if (won) 1L else 0L),
+                        "gamesPlayed" to FieldValue.increment(1L),
+                        "captures" to FieldValue.increment(capturesEarned.coerceAtLeast(0).toLong()),
+                        "rating" to newRating,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Real-Time Matchmaking Lobbies ---
+
+    /** Exact client query aligned with firestore.rules: status == 'waiting' && publicMatch == true. */
+    fun observeOpenLobbies(): Flow<List<LudoMatch>> = flow {
+        val uid = requireUserId()
+        val path = "matches"
+        emitAll(
+            db.collection("matches")
+                .whereEqualTo("status", LudoMatch.STATUS_WAITING)
+                .whereEqualTo("publicMatch", true)
+                .limit(20)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    /** Exact client query aligned with firestore.rules: array-contains memberUids == uid. */
+    fun observeMyMatches(uid: String): Flow<List<LudoMatch>> = flow {
+        require(uid.isNotBlank()) { "UID must not be blank" }
+        val path = "matches"
+        emitAll(
+            db.collection("matches")
+                .whereArrayContains("memberUids", uid)
+                .limit(15)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    fun observeMatch(matchId: String): Flow<LudoMatch?> = flow {
+        require(matchId.isNotBlank()) { "matchId must not be blank" }
+        val uid = requireUserId()
+        val path = "matches/$matchId"
+        emitAll(
+            db.collection("matches").document(matchId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObject(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    suspend fun createMatch(
+        displayName: String,
+        maxPlayers: Int,
+        publicMatch: Boolean,
+    ): Result<LudoMatch> {
+        var docPath = "matches"
+        return try {
+            val uid = requireUserId()
+            val safeMax = if (maxPlayers == 2) 2 else 4
+            val cleanName = sanitizeDisplayName(displayName)
+            val code = generateRoomCode()
+            val ref = db.collection("matches").document(code)
+            docPath = ref.path
+
+            val seatUids = listOf(uid, "", "", "")
+            val seatNames = if (safeMax == 2) {
+                listOf(cleanName, "Closed", "Open", "Closed")
+            } else {
+                listOf(cleanName, "Open", "Open", "Open")
+            }
+            val seatTypes = listOf(
+                LudoMatch.SEAT_HUMAN,
+                LudoMatch.SEAT_EMPTY,
+                LudoMatch.SEAT_EMPTY,
+                LudoMatch.SEAT_EMPTY,
+            )
+
+            val payload = mapOf(
+                "roomCode" to code,
+                "hostUid" to uid,
+                "status" to LudoMatch.STATUS_WAITING,
+                "publicMatch" to publicMatch,
+                "maxPlayers" to safeMax.toLong(),
+                "memberUids" to listOf(uid),
+                "seatUids" to seatUids,
+                "seatNames" to seatNames,
+                "seatTypes" to seatTypes,
+                "currentTurn" to 0L,
+                "turnPhase" to "ROLL",
+                "lastDiceValue" to 0L,
+                "lastDiceSeed" to 1L,
+                "consecutiveSixes" to 0L,
+                "rollSeq" to 0L,
+                "moveSeq" to 0L,
+                "lastMovedPawn" to -1L,
+                "lastCapturedPawn" to -1L,
+                "pawns" to List(16) { LudoBoardGeometry.STEP_YARD.toLong() },
+                "winnerSeat" to -1L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            ref.set(payload).await()
+            val created = LudoMatch(
+                id = code,
+                roomCode = code,
+                hostUid = uid,
+                status = LudoMatch.STATUS_WAITING,
+                publicMatch = publicMatch,
+                maxPlayers = safeMax.toLong(),
+                memberUids = listOf(uid),
+                seatUids = seatUids,
+                seatNames = seatNames,
+                seatTypes = seatTypes,
+            )
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    /** Finds an open public match matching player count and joins transactionally, or hosts a new one. */
+    suspend fun findAndJoinQuickMatch(
+        displayName: String,
+        preferredMaxPlayers: Int,
+    ): Result<LudoMatch> {
+        return try {
+            val uid = requireUserId()
+            val snap = db.collection("matches")
+                .whereEqualTo("status", LudoMatch.STATUS_WAITING)
+                .whereEqualTo("publicMatch", true)
+                .limit(20)
+                .get()
+                .await()
+
+            val candidates = snap.toObjects(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .filter { it.maxPlayers.toInt() == preferredMaxPlayers && it.memberUids.size < it.maxPlayers.toInt() }
+
+            // Rejoin own open waiting room if already hosting one
+            val ownRoom = candidates.firstOrNull { uid in it.memberUids }
+            if (ownRoom != null) return Result.success(ownRoom)
+
+            for (room in candidates) {
+                val joined = joinMatchByCode(room.id, displayName)
+                if (joined.isSuccess) return joined
+            }
+
+            createMatch(displayName, preferredMaxPlayers, publicMatch = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "matches")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinMatchByCode(rawCode: String, displayName: String): Result<LudoMatch> {
+        val code = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }
+        if (code.length !in 4..12) {
+            return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
+        }
+        val path = "matches/$code"
+        return try {
+            val uid = requireUserId()
+            val cleanName = sanitizeDisplayName(displayName)
+            val ref = db.collection("matches").document(code)
+            val updated = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                if (!snap.exists()) throw IllegalStateException("Room $code was not found.")
+                val match = snap.toObject(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: throw IllegalStateException("Unable to read room $code.")
+                if (uid in match.memberUids) return@runTransaction match
+                if (match.status != LudoMatch.STATUS_WAITING) {
+                    throw IllegalStateException("Room $code has already started.")
+                }
+                val maxP = match.maxPlayers.toInt()
+                if (match.memberUids.size >= maxP) {
+                    throw IllegalStateException("Room $code is already full.")
+                }
+                val seats = seatOrderFor(maxP)
+                val targetSeat = seats.firstOrNull { match.seatUids.getOrNull(it).isNullOrEmpty() }
+                    ?: throw IllegalStateException("No open seat available.")
+
+                val newMembers = match.memberUids + uid
+                val newSeatUids = match.seatUids.toMutableList().also { it[targetSeat] = uid }
+                val newSeatNames = match.seatNames.toMutableList().also { it[targetSeat] = cleanName }
+                val newSeatTypes = match.seatTypes.toMutableList().also { it[targetSeat] = LudoMatch.SEAT_HUMAN }
+                val newStatus = if (newMembers.size >= maxP) LudoMatch.STATUS_PLAYING else LudoMatch.STATUS_WAITING
+
+                tx.update(
+                    ref,
+                    mapOf(
+                        "memberUids" to newMembers,
+                        "seatUids" to newSeatUids,
+                        "seatNames" to newSeatNames,
+                        "seatTypes" to newSeatTypes,
+                        "status" to newStatus,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                match.copy(
+                    memberUids = newMembers,
+                    seatUids = newSeatUids,
+                    seatNames = newSeatNames,
+                    seatTypes = newSeatTypes,
+                    status = newStatus,
+                )
+            }.await()
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Host fills any remaining seats with AI bots and immediately starts the match. */
+    suspend fun startMatchNow(matchId: String): Result<Unit> {
+        val path = "matches/$matchId"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("matches").document(matchId)
+            val botDefaults = listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")
+            db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val match = snap.toObject(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: throw IllegalStateException("Room not found.")
+                check(match.hostUid == uid) { "Only the host can start the match." }
+                check(match.status == LudoMatch.STATUS_WAITING) { "Match already started." }
+                val activeSeats = seatOrderFor(match.maxPlayers.toInt())
+                val newNames = match.seatNames.toMutableList()
+                val newTypes = match.seatTypes.toMutableList()
+                for (seat in 0 until 4) {
+                    if (seat in activeSeats) {
+                        if (newTypes[seat] == LudoMatch.SEAT_EMPTY) {
+                            newTypes[seat] = LudoMatch.SEAT_BOT
+                            newNames[seat] = botDefaults[seat]
+                        }
+                    } else {
+                        newTypes[seat] = LudoMatch.SEAT_EMPTY
+                        newNames[seat] = "Closed"
+                    }
+                }
+                tx.update(
+                    ref,
+                    mapOf(
+                        "seatNames" to newNames,
+                        "seatTypes" to newTypes,
+                        "status" to LudoMatch.STATUS_PLAYING,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Synchronizes a roll or pawn move to all connected players in real time. */
+    suspend fun syncGameState(matchId: String, next: LudoGameState): Result<Unit> {
+        val path = "matches/$matchId"
+        return try {
+            requireUserId()
+            val ref = db.collection("matches").document(matchId)
+            val status = if (next.winnerSeat >= 0) LudoMatch.STATUS_FINISHED else LudoMatch.STATUS_PLAYING
+            ref.update(
+                mapOf(
+                    "currentTurn" to next.currentTurn.toLong(),
+                    "turnPhase" to next.turnPhase.name,
+                    "lastDiceValue" to next.lastDiceValue.toLong(),
+                    "lastDiceSeed" to next.lastDiceSeed,
+                    "consecutiveSixes" to next.consecutiveSixes.toLong(),
+                    "rollSeq" to next.rollSeq.toLong(),
+                    "moveSeq" to next.moveSeq.toLong(),
+                    "lastMovedPawn" to next.lastMovedPawn.toLong(),
+                    "lastCapturedPawn" to next.lastCapturedPawn.toLong(),
+                    "pawns" to next.pawns.map { it.toLong() },
+                    "winnerSeat" to next.winnerSeat.toLong(),
+                    "status" to status,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Host deletes waiting rooms; guests vacate their seat; mid-game exits hand the seat to AI smoothly. */
+    suspend fun leaveMatch(matchId: String): Result<Unit> {
+        val path = "matches/$matchId"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("matches").document(matchId)
+            val snap = ref.get().await()
+            if (!snap.exists()) return Result.success(Unit)
+            val match = snap.toObject(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.success(Unit)
+
+            when {
+                match.status == LudoMatch.STATUS_WAITING && match.hostUid == uid -> {
+                    ref.delete().await()
+                }
+                match.status == LudoMatch.STATUS_WAITING && uid in match.memberUids -> {
+                    val seat = match.seatIndexFor(uid)
+                    val newMembers = match.memberUids.filterNot { it == uid }
+                    val newSeatUids = match.seatUids.toMutableList().also { if (seat >= 0) it[seat] = "" }
+                    val newSeatNames = match.seatNames.toMutableList().also { if (seat >= 0) it[seat] = "Open" }
+                    val newSeatTypes = match.seatTypes.toMutableList().also { if (seat >= 0) it[seat] = LudoMatch.SEAT_EMPTY }
+                    ref.update(
+                        mapOf(
+                            "memberUids" to newMembers,
+                            "seatUids" to newSeatUids,
+                            "seatNames" to newSeatNames,
+                            "seatTypes" to newSeatTypes,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    ).await()
+                }
+                match.status == LudoMatch.STATUS_PLAYING && uid in match.memberUids -> {
+                    val seat = match.seatIndexFor(uid)
+                    if (seat >= 0) {
+                        val botNames = listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")
+                        val newSeatNames = match.seatNames.toMutableList().also { it[seat] = botNames[seat] }
+                        val newSeatTypes = match.seatTypes.toMutableList().also { it[seat] = LudoMatch.SEAT_BOT }
+                        ref.update(
+                            mapOf(
+                                "seatNames" to newSeatNames,
+                                "seatTypes" to newSeatTypes,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        ).await()
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+}

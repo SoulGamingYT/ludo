@@ -1,0 +1,138 @@
+name: lodu ludo CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-build-and-test:
+    name: Build & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 37 platform & build-tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" || \
+            sdkmanager --install "platforms;android-37" "build-tools;37.0.0" || \
+            echo "Warning: Android 37 package not directly found via sdkmanager; letting Gradle resolve."
+          ls -la "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Prepare debug signing keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ls -la debug.keystore
+
+      - name: Print environment info
+        run: |
+          java -version
+          ls -la app/google-services.json || echo "google-services.json missing (passthrough enabled)"
+          ls -la gradle/wrapper/ || true
+
+      - name: Run unit tests
+        run: |
+          JVM_ARGS="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace "-Dorg.gradle.jvmargs=$JVM_ARGS"
+          else
+            gradle :app:testDebugUnitTest --no-daemon --stacktrace "-Dorg.gradle.jvmargs=$JVM_ARGS"
+          fi
+
+      - name: Build debug APK
+        run: |
+          JVM_ARGS="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          if [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace "-Dorg.gradle.jvmargs=$JVM_ARGS"
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace "-Dorg.gradle.jvmargs=$JVM_ARGS"
+          fi
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lodu-ludo-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+  firestore-rules-test:
+    name: Firestore Security Rules Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Firebase CLI and rules test runner
+        run: |
+          mkdir -p /tmp/fb-rules
+          npm --prefix /tmp/fb-rules install --no-audit --no-fund --legacy-peer-deps firebase-tools @firebase/rules-unit-testing "firebase@^12.0.0"
+          echo "NODE_PATH=/tmp/fb-rules/node_modules" >> "$GITHUB_ENV"
+          echo "/tmp/fb-rules/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Run Firestore emulator rules tests
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
+          GCP_PROJECT: demo-no-project
+        run: |
+          node -v
+          java -version
+          firebase --version
+          firebase emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
