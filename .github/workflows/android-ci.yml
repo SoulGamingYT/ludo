@@ -123,16 +123,15 @@ jobs:
       - name: Install Firebase CLI and rules test runner
         run: |
           mkdir -p /tmp/fb-rules
-          npm --prefix /tmp/fb-rules install --no-audit --no-fund --legacy-peer-deps firebase-tools @firebase/rules-unit-testing "firebase@^12.0.0"
+          npm --prefix /tmp/fb-rules install --no-audit --no-fund --legacy-peer-deps "firebase-tools@15" @firebase/rules-unit-testing "firebase@^12.0.0"
           echo "NODE_PATH=/tmp/fb-rules/node_modules" >> "$GITHUB_ENV"
           echo "/tmp/fb-rules/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Run Firestore emulator rules tests
         env:
-          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
           GCP_PROJECT: demo-no-project
         run: |
           node -v
           java -version
           firebase --version
-          firebase emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+          firebase emulators:exec --only firestore --project demo-no-project "FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js"
