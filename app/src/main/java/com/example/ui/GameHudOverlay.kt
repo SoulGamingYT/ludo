@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
 import com.example.game3d.TurnPhase
@@ -74,11 +76,14 @@ fun GameHudOverlay(
     roomCode: String?,
     localSeat: Int,
     canAct: Boolean,
+    canRollNow: Boolean,
+    selectedRollIndex: Int,
     legalMovesCount: Int,
     isDiceAnimating: Boolean,
     isPawnAnimating: Boolean,
     isMuted: Boolean,
     bannerMessage: String?,
+    onSelectRollIndex: (Int) -> Unit,
     onRollDice: () -> Unit,
     onQuickMove: () -> Unit,
     onResetCamera: () -> Unit,
@@ -89,6 +94,12 @@ fun GameHudOverlay(
 ) {
     BackHandler(onBack = onLeave)
     val activeColor = ludoSeatColor(state.currentTurn)
+    val targetPawns = state.rules.pawnsToWin
+    val usableIndices = if (canAct && state.pendingRolls.isNotEmpty()) {
+        LudoGameEngine.usableRollIndices(state, state.currentTurn).toSet()
+    } else {
+        emptySet()
+    }
 
     Box(
         modifier = modifier
@@ -126,7 +137,7 @@ fun GameHudOverlay(
                     }
                 }
 
-                // Active Turn Pill
+                // Active Turn & Mode Pill
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = VelvetSurface.copy(alpha = 0.90f),
@@ -153,10 +164,16 @@ fun GameHudOverlay(
                             Text(
                                 text = when {
                                     isOnline && !roomCode.isNullOrBlank() -> {
-                                        if (localSeat == state.currentTurn) "YOUR TURN · $roomCode" else "ONLINE · $roomCode"
+                                        "${state.rules.mode.label.uppercase()} · $roomCode"
                                     }
-                                    state.seatTypes[state.currentTurn] == SeatType.BOT -> "THINKING…"
-                                    else -> if (state.turnPhase == TurnPhase.ROLL) "ROLL DIE" else "MOVE PAWN"
+                                    state.seatTypes[state.currentTurn] == SeatType.BOT -> {
+                                        "${state.rules.mode.label.uppercase()} · THINKING…"
+                                    }
+                                    canRollNow && state.pendingRolls.isNotEmpty() -> {
+                                        "ROLL AGAIN OR MOVE"
+                                    }
+                                    canRollNow -> "${state.rules.mode.label.uppercase()} · ROLL DIE"
+                                    else -> "${state.rules.mode.label.uppercase()} · PICK PAWN"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (canAct) ChampagneGold else MutedIvory,
@@ -196,7 +213,7 @@ fun GameHudOverlay(
                 }
             }
 
-            // Compact 4-player Home progress strip
+            // Compact 4-player Home progress + kill-lock strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -206,6 +223,7 @@ fun GameHudOverlay(
                     val isActive = state.currentTurn == seat
                     val color = ludoSeatColor(seat)
                     val finished = state.finishedCount(seat)
+                    val needsKill = state.rules.killRequiredForHome && state.killsFor(seat) == 0
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isActive) ludoSeatSoftColor(seat).copy(alpha = 0.94f) else VelvetSurface.copy(alpha = 0.78f),
@@ -213,13 +231,13 @@ fun GameHudOverlay(
                         modifier = Modifier.weight(1f),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Surface(shape = CircleShape, color = color, modifier = Modifier.size(8.dp)) {}
@@ -231,18 +249,31 @@ fun GameHudOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = "$finished/4",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                if (needsKill) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Kill required to enter Home",
+                                        tint = MutedIvory,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "$finished/$targetPawns",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChampagneGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Animated event banner (sixes, captures, home!)
+            // Animated event banner (sixes, captures, loop around, home!)
             AnimatedVisibility(
                 visible = !bannerMessage.isNullOrBlank() && state.turnPhase != TurnPhase.FINISHED,
                 enter = fadeIn() + slideInVertically { -it / 2 },
@@ -258,6 +289,8 @@ fun GameHudOverlay(
                             text = bannerMessage.orEmpty(),
                             style = MaterialTheme.typography.labelLarge,
                             color = ChampagneGold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                         )
                     }
@@ -265,121 +298,185 @@ fun GameHudOverlay(
             }
         }
 
-        // Bottom Dice & Action Dock
+        // Bottom Dice Picker & Action Dock
         if (state.turnPhase != TurnPhase.FINISHED) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = VelvetSurface.copy(alpha = 0.90f),
-                border = BorderStroke(1.dp, if (canAct) activeColor.copy(alpha = 0.85f) else GlassBorder),
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .widthIn(max = 520.dp)
                     .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    // Tactile Dice Value Badge
+                // Banked Dice Chips (lets players choose whether to spend 6 or another rolled value!)
+                if (state.pendingRolls.isNotEmpty()) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (state.lastDiceValue > 0) Color(0xFFF6EFE0) else WalnutSurfaceElevated,
-                        border = BorderStroke(1.5.dp, BurnishedGold),
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clickable(enabled = canAct && state.turnPhase == TurnPhase.ROLL, onClick = onRollDice),
+                        shape = RoundedCornerShape(18.dp),
+                        color = VelvetSurface.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (state.lastDiceValue in 1..6) {
-                                Text(
-                                    text = state.lastDiceValue.toString(),
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
-                                    color = if (state.lastDiceValue == 1 || state.lastDiceValue == 4) {
-                                        Color(0xFFC62A36)
-                                    } else {
-                                        Color(0xFF201C24)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Dice:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChampagneGold,
+                            )
+                            state.pendingRolls.forEachIndexed { idx, value ->
+                                val isSelected = idx == selectedRollIndex.coerceIn(0, state.pendingRolls.lastIndex)
+                                val isUsable = !canAct || idx in usableIndices
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = when {
+                                        isSelected -> Color(0xFFFFF6DC)
+                                        isUsable -> Color(0xFFE6DEC9)
+                                        else -> WalnutSurfaceElevated.copy(alpha = 0.6f)
                                     },
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Casino,
-                                    contentDescription = "Die",
-                                    tint = ChampagneGold,
-                                    modifier = Modifier.size(26.dp),
-                                )
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) BurnishedGold else GlassBorder,
+                                    ),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clickable(enabled = canAct) { onSelectRollIndex(idx) }
+                                        .testTag("banked_die_chip_$idx"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = value.toString(),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                !isUsable -> MutedIvory
+                                                value == 1 || value == 4 -> Color(0xFFC62A36)
+                                                else -> Color(0xFF1F1B24)
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                }
 
-                    // Primary Roll / Move prompt CTA
-                    when {
-                        canAct && state.turnPhase == TurnPhase.ROLL -> {
-                            Button(
-                                onClick = onRollDice,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BurnishedGold,
-                                    contentColor = ObsidianBg,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .testTag("roll_dice_button"),
-                            ) {
-                                Icon(Icons.Rounded.Casino, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.roll_dice),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
+                // Main Roll / Move Dock
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = VelvetSurface.copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, if (canAct) activeColor.copy(alpha = 0.85f) else GlassBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val shownDie = state.pendingRolls.getOrNull(
+                            selectedRollIndex.coerceIn(0, (state.pendingRolls.size - 1).coerceAtLeast(0)),
+                        ) ?: state.lastDiceValue
+
+                        // Tactile Dice Value Badge
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (shownDie > 0) Color(0xFFF6EFE0) else WalnutSurfaceElevated,
+                            border = BorderStroke(1.5.dp, BurnishedGold),
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clickable(enabled = canRollNow, onClick = onRollDice),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (shownDie in 1..6) {
+                                    Text(
+                                        text = shownDie.toString(),
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
+                                        color = if (shownDie == 1 || shownDie == 4) {
+                                            Color(0xFFC62A36)
+                                        } else {
+                                            Color(0xFF201C24)
+                                        },
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Casino,
+                                        contentDescription = "Die",
+                                        tint = ChampagneGold,
+                                        modifier = Modifier.size(26.dp),
+                                    )
+                                }
                             }
                         }
 
-                        canAct && state.turnPhase == TurnPhase.MOVE -> {
-                            Button(
-                                onClick = onQuickMove,
-                                enabled = legalMovesCount == 1,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = activeColor,
-                                    contentColor = IvoryText,
-                                    disabledContainerColor = activeColor.copy(alpha = 0.25f),
-                                    disabledContentColor = IvoryText,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp)
-                                    .testTag("move_hint_button"),
-                            ) {
-                                Icon(Icons.Rounded.TouchApp, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (legalMovesCount == 1) "Tap to Move Pawn" else "Tap a Glowing Pawn",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
+                        when {
+                            canRollNow -> {
+                                Button(
+                                    onClick = onRollDice,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = BurnishedGold,
+                                        contentColor = ObsidianBg,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .testTag("roll_dice_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Casino, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (state.pendingRolls.isNotEmpty()) "Roll Again" else stringResource(R.string.roll_dice),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
                             }
-                        }
 
-                        else -> {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = when {
-                                        isDiceAnimating -> "Rolling die…"
-                                        isPawnAnimating -> "Moving pawn…"
-                                        else -> "Waiting for ${state.seatNames[state.currentTurn]}"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = IvoryText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "Drag board to orbit · Pinch to zoom",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MutedIvory,
-                                )
+                            canAct && (state.pendingRolls.isNotEmpty() || state.turnPhase == TurnPhase.MOVE) -> {
+                                Button(
+                                    onClick = onQuickMove,
+                                    enabled = legalMovesCount == 1,
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = activeColor,
+                                        contentColor = IvoryText,
+                                        disabledContainerColor = activeColor.copy(alpha = 0.25f),
+                                        disabledContentColor = IvoryText,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp)
+                                        .testTag("move_hint_button"),
+                                ) {
+                                    Icon(Icons.Rounded.TouchApp, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (legalMovesCount == 1) "Move with $shownDie" else "Tap Pawn ($shownDie)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = when {
+                                            isDiceAnimating -> "Rolling die…"
+                                            isPawnAnimating -> "Moving pawn…"
+                                            else -> "Waiting for ${state.seatNames[state.currentTurn]}"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = IvoryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "Drag board to orbit · Pinch to zoom",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MutedIvory,
+                                    )
+                                }
                             }
                         }
                     }

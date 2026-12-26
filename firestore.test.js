@@ -59,6 +59,10 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
     lastMovedPawn: -1,
     lastCapturedPawn: -1,
     pawns: Array(16).fill(-1),
+    rules: opts.rules || "classic|1|0|1|1|0|1",
+    pendingRolls: opts.pendingRolls || [],
+    hasBonusRoll: opts.hasBonusRoll !== undefined ? opts.hasBonusRoll : true,
+    seatKills: opts.seatKills || [0, 0, 0, 0],
     winnerSeat: -1,
     createdAt: ts,
     updatedAt: ts,
@@ -120,13 +124,13 @@ test("User profile: owner create, partial update, cross-user denial, future time
     })
   );
 
-  // Valid profile customization update
+  // Valid profile customization update with upgraded 7-part character look
   await assertSucceeds(
     alice.collection("users").doc(ALICE).update({
       displayName: "QueenAlice",
       title: "Dice Master",
       bio: "Always rolling sixes!",
-      characterLook: "knight|2|4|1|crown",
+      characterLook: "knight|2|4|1|spiky|helmet|fierce",
       updatedAt: new Date(Date.now() - 400),
     })
   );
@@ -206,14 +210,17 @@ test("Matches: create, public lobby query, unfiltered list denied, join, start, 
     })
   );
 
-  // Member Alice performs a valid dice roll sync
+  // Member Alice performs a valid stacked-6 dice roll sync
   await assertSucceeds(
     alice.collection("matches").doc("AB12CD").update({
       currentTurn: 0,
-      turnPhase: "MOVE",
+      turnPhase: "ROLL",
       lastDiceValue: 6,
       lastDiceSeed: 99123,
       consecutiveSixes: 1,
+      pendingRolls: [6],
+      hasBonusRoll: true,
+      seatKills: [0, 0, 0, 0],
       rollSeq: 1,
       moveSeq: 0,
       lastMovedPawn: -1,

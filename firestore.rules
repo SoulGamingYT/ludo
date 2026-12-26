@@ -71,6 +71,17 @@ service cloud.firestore {
              data.lastMovedPawn is int && data.lastMovedPawn >= -1 && data.lastMovedPawn <= 15 &&
              data.lastCapturedPawn is int && data.lastCapturedPawn >= -1 && data.lastCapturedPawn <= 15 &&
              data.pawns is list && data.pawns.size() == 16 && data.pawns[0] is int &&
+             (!('rules' in data) || (data.rules is string && data.rules.size() <= 64)) &&
+             (!('pendingRolls' in data) || (data.pendingRolls is list && data.pendingRolls.size() <= 8)) &&
+             (!('hasBonusRoll' in data) || (data.hasBonusRoll is bool)) &&
+             (!('seatKills' in data) || (
+               data.seatKills is list &&
+               data.seatKills.size() == 4 &&
+               data.seatKills[0] is int && data.seatKills[0] >= 0 &&
+               data.seatKills[1] is int && data.seatKills[1] >= 0 &&
+               data.seatKills[2] is int && data.seatKills[2] >= 0 &&
+               data.seatKills[3] is int && data.seatKills[3] >= 0
+             )) &&
              data.winnerSeat is int && data.winnerSeat >= -1 && data.winnerSeat <= 3 &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -90,6 +101,7 @@ service cloud.firestore {
       return [
         'roomCode', 'hostUid', 'status', 'publicMatch', 'maxPlayers',
         'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'seatLooks',
+        'rules', 'pendingRolls', 'hasBonusRoll', 'seatKills',
         'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
         'consecutiveSixes', 'rollSeq', 'moveSeq', 'lastMovedPawn',
         'lastCapturedPawn', 'pawns', 'winnerSeat', 'createdAt', 'updatedAt'
@@ -149,7 +161,8 @@ service cloud.firestore {
              incoming().diff(existing()).affectedKeys().hasOnly([
                'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
                'consecutiveSixes', 'rollSeq', 'moveSeq', 'lastMovedPawn',
-               'lastCapturedPawn', 'pawns', 'winnerSeat', 'status', 'updatedAt'
+               'lastCapturedPawn', 'pawns', 'pendingRolls', 'hasBonusRoll',
+               'seatKills', 'winnerSeat', 'status', 'updatedAt'
              ]);
     }
 

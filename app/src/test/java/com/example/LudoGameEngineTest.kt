@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.game3d.CharacterLook
 import com.example.game3d.DicePhysicsEngine
+import com.example.game3d.GameRules
 import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
@@ -8,6 +10,7 @@ import com.example.game3d.SeatType
 import com.example.game3d.TurnPhase
 import com.example.game3d.Vec3
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,17 +24,82 @@ class LudoGameEngineTest {
     }
 
     @Test
-    fun rollingSixUnlocksYardPawnAndGrantsBonusTurn() {
-        val initial = LudoGameState(currentTurn = 0, turnPhase = TurnPhase.ROLL)
-        val rolled = LudoGameEngine.applyRoll(initial, diceValue = 6, seed = 42L)
-        assertEquals(TurnPhase.MOVE, rolled.turnPhase)
-        assertEquals(listOf(0, 1, 2, 3), LudoGameEngine.legalMoves(rolled))
+    fun rollingSixBanksRollAndAllowsNextRollOrImmediateMove() {
+        val initial = LudoGameState(currentTurn = 0, turnPhase = TurnPhase.ROLL, rules = GameRules.classicPreset())
+        val afterSix = LudoGameEngine.applyRoll(initial, diceValue = 6, seed = 42L)
+        assertEquals(listOf(6), afterSix.pendingRolls)
+        assertTrue(afterSix.hasBonusRoll)
+        assertEquals(listOf(0, 1, 2, 3), LudoGameEngine.legalMovesForValue(afterSix, 0, 6))
 
-        val outcome = LudoGameEngine.applyMove(rolled, 0)
-        assertNotNull(outcome)
-        assertEquals(0, outcome!!.nextState.pawns[0])
-        assertEquals(0, outcome.nextState.currentTurn) // bonus turn for rolling 6
-        assertEquals(TurnPhase.ROLL, outcome.nextState.turnPhase)
+        // Player decides to roll again and gets 4 -> both 6 and 4 are banked!
+        val afterFour = LudoGameEngine.applyRoll(afterSix, diceValue = 4, seed = 43L)
+        assertEquals(listOf(6, 4), afterFour.pendingRolls)
+        assertFalse(afterFour.hasBonusRoll)
+        assertEquals(TurnPhase.MOVE, afterFour.turnPhase)
+
+        // Spend the 6 first (index 0) -> pawn leaves yard and 4 remains waiting!
+        val moveSix = LudoGameEngine.applyMove(afterFour, pawnIndex = 0, rollIndex = 0)
+        assertNotNull(moveSix)
+        assertEquals(0, moveSix!!.nextState.pawns[0])
+        assertEquals(listOf(4), moveSix.nextState.pendingRolls)
+        assertEquals(0, moveSix.nextState.currentTurn)
+
+        // Now spend the remaining 4 -> pawn advances to step 4 and turn passes!
+        val moveFour = LudoGameEngine.applyMove(moveSix.nextState, pawnIndex = 0, rollIndex = 0)
+        assertNotNull(moveFour)
+        assertEquals(4, moveFour!!.nextState.pawns[0])
+        assertTrue(moveFour.nextState.pendingRolls.isEmpty())
+        assertEquals(1, moveFour.nextState.currentTurn)
+    }
+
+    @Test
+    fun classicModeLoopsAroundWithoutKillAndUnlocksHomeAfterKill() {
+        val pawns = IntArray(16) { -1 }
+        pawns[0] = 49 // Red near home entrance (50) with 0 kills!
+        val noKillState = LudoGameState(
+            pawns = pawns,
+            rules = GameRules.classicPreset(),
+            seatKills = intArrayOf(0, 0, 0, 0),
+            currentTurn = 0,
+            turnPhase = TurnPhase.MOVE,
+            pendingRolls = listOf(4),
+            hasBonusRoll = false,
+            lastDiceValue = 4,
+        )
+        val looped = LudoGameEngine.applyMove(noKillState, pawnIndex = 0, rollIndex = 0)
+        assertNotNull(looped)
+        assertTrue(looped!!.loopedAround)
+        // (49 + 4) % 52 = 1 -> loops cleanly back onto outer ring!
+        assertEquals(1, looped.nextState.pawns[0])
+
+        // Once Red has 1 kill, the same roll from step 49 enters Home lane (step 53)!
+        val withKillState = noKillState.copy(seatKills = intArrayOf(1, 0, 0, 0))
+        val enteredLane = LudoGameEngine.applyMove(withKillState, pawnIndex = 0, rollIndex = 0)
+        assertNotNull(enteredLane)
+        assertFalse(enteredLane!!.loopedAround)
+        assertEquals(53, enteredLane.nextState.pawns[0])
+    }
+
+    @Test
+    fun quickModeAllowsHomeWithoutKillAndSinglePawnWins() {
+        val pawns = IntArray(16) { -1 }
+        pawns[0] = 52
+        val state = LudoGameState(
+            pawns = pawns,
+            rules = GameRules.quickPreset(),
+            seatKills = intArrayOf(0, 0, 0, 0),
+            currentTurn = 0,
+            turnPhase = TurnPhase.MOVE,
+            pendingRolls = listOf(4),
+            hasBonusRoll = false,
+            lastDiceValue = 4,
+        )
+        val winOutcome = LudoGameEngine.applyMove(state, pawnIndex = 0, rollIndex = 0)
+        assertNotNull(winOutcome)
+        assertTrue(winOutcome!!.enteredHome)
+        assertTrue(winOutcome.wonMatch)
+        assertEquals(TurnPhase.FINISHED, winOutcome.nextState.turnPhase)
+        assertEquals(0, winOutcome.nextState.winnerSeat)
     }
 
     @Test
@@ -44,28 +112,46 @@ class LudoGameEngineTest {
             seatTypes = listOf(SeatType.HUMAN, SeatType.HUMAN, SeatType.EMPTY, SeatType.EMPTY),
             currentTurn = 0,
             turnPhase = TurnPhase.MOVE,
+            pendingRolls = listOf(2),
+            hasBonusRoll = false,
             lastDiceValue = 2,
         )
-        val outcome = LudoGameEngine.applyMove(state, 0)
+        val outcome = LudoGameEngine.applyMove(state, 0, rollIndex = 0)
         assertNotNull(outcome)
         assertEquals(4, outcome!!.capturedGlobalPawn)
         assertEquals(-1, outcome.nextState.pawns[4])
+        assertEquals(1, outcome.nextState.killsFor(0))
         assertTrue(outcome.bonusTurn)
         assertEquals(0, outcome.nextState.currentTurn)
     }
 
     @Test
-    fun threeConsecutiveSixesForfeitsTurn() {
+    fun threeConsecutiveSixesForfeitsTurnAndPendingRolls() {
         val state = LudoGameState(
             currentTurn = 0,
             turnPhase = TurnPhase.ROLL,
+            pendingRolls = listOf(6, 6),
+            hasBonusRoll = true,
             consecutiveSixes = 2,
             seatTypes = listOf(SeatType.HUMAN, SeatType.BOT, SeatType.EMPTY, SeatType.EMPTY),
         )
         val next = LudoGameEngine.applyRoll(state, diceValue = 6, seed = 99L)
         assertEquals(1, next.currentTurn)
         assertEquals(0, next.consecutiveSixes)
+        assertTrue(next.pendingRolls.isEmpty())
         assertEquals(TurnPhase.ROLL, next.turnPhase)
+    }
+
+    @Test
+    fun characterLookAndRulesRoundTripEncoding() {
+        val original = CharacterLook.defaultForSeat(2)
+        assertEquals(original, CharacterLook.decode(original.encode()))
+        val legacy = CharacterLook.decode("knight|2|4|1|glasses")
+        assertEquals("knight", legacy.style.id)
+        assertEquals("shades", legacy.face.id)
+
+        val quick = GameRules.quickPreset().copy(openOnOneOrSix = true)
+        assertEquals(quick, GameRules.decode(quick.encode()))
     }
 
     @Test

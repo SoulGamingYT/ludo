@@ -9,6 +9,7 @@ import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.unwrapFirestoreError
 import com.example.game3d.CharacterLook
+import com.example.game3d.GameRules
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -64,6 +65,12 @@ class LudoViewModel(
 
     private val _preferredPlayerCount = MutableStateFlow(4)
     val preferredPlayerCount: StateFlow<Int> = _preferredPlayerCount.asStateFlow()
+
+    private val _selectedRules = MutableStateFlow(GameRules.classicPreset())
+    val selectedRules: StateFlow<GameRules> = _selectedRules.asStateFlow()
+
+    private val _selectedRollIndex = MutableStateFlow(0)
+    val selectedRollIndex: StateFlow<Int> = _selectedRollIndex.asStateFlow()
 
     private val _isMuted = MutableStateFlow(false)
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
@@ -163,6 +170,31 @@ class LudoViewModel(
         _preferredPlayerCount.value = if (count == 2) 2 else 4
     }
 
+    fun setRules(rules: GameRules) {
+        _selectedRules.value = rules
+    }
+
+    fun selectRollIndex(index: Int) {
+        val pending = _gameState.value.pendingRolls
+        if (pending.isEmpty()) return
+        _selectedRollIndex.value = index.coerceIn(0, pending.lastIndex)
+    }
+
+    private fun syncSelectedRollIndex(state: LudoGameState) {
+        if (state.pendingRolls.isEmpty()) {
+            _selectedRollIndex.value = 0
+            return
+        }
+        val cur = _selectedRollIndex.value.coerceIn(0, state.pendingRolls.lastIndex)
+        val curValue = state.pendingRolls[cur]
+        if (LudoGameEngine.legalMovesForValue(state, state.currentTurn, curValue).isNotEmpty()) {
+            _selectedRollIndex.value = cur
+        } else {
+            val firstUsable = LudoGameEngine.usableRollIndices(state, state.currentTurn).firstOrNull()
+            _selectedRollIndex.value = firstUsable ?: cur
+        }
+    }
+
     fun toggleMute() {
         _isMuted.value = !_isMuted.value
     }
@@ -195,22 +227,38 @@ class LudoViewModel(
         }
     }
 
+    fun canRollNow(): Boolean {
+        if (!canCurrentUserAct()) return false
+        val state = _gameState.value
+        return state.hasBonusRoll || (state.pendingRolls.isEmpty() && state.turnPhase == TurnPhase.ROLL)
+    }
+
     fun currentLegalMoves(): Set<Int> {
         val scr = _screen.value
         if (scr !is AppScreen.Game) return emptySet()
         if (_isDiceAnimating.value || _isPawnAnimating.value) return emptySet()
         if (!canCurrentUserAct()) return emptySet()
-        return LudoGameEngine.legalMoves(_gameState.value).toSet()
+        val state = _gameState.value
+        val dice = if (state.pendingRolls.isNotEmpty()) {
+            val idx = _selectedRollIndex.value.coerceIn(0, state.pendingRolls.lastIndex)
+            state.pendingRolls[idx]
+        } else if (state.turnPhase == TurnPhase.MOVE) {
+            state.lastDiceValue
+        } else {
+            return emptySet()
+        }
+        return LudoGameEngine.legalMovesForValue(state, state.currentTurn, dice).toSet()
     }
 
     // --- Local Matches ---
 
-    fun startLocalMatch(humanPlayers: Int, totalPlayers: Int) {
+    fun startLocalMatch(humanPlayers: Int, totalPlayers: Int, rules: GameRules = _selectedRules.value) {
         cancelOnlineMatchListener()
         botJob?.cancel()
         statsRecordedForMatch = false
         sessionCaptures = 0
         lastLocalModeConfig = humanPlayers to totalPlayers
+        _selectedRules.value = rules
         _activeMatch.value = null
         val seatTypes = LudoGameEngine.buildLocalSeatTypes(humanPlayers, totalPlayers)
         val currentName = _displayName.value
@@ -229,14 +277,19 @@ class LudoViewModel(
             seatTypes = seatTypes,
             seatNames = seatNames,
             seatLooks = seatLooks,
+            rules = rules,
+            seatKills = IntArray(4),
+            pendingRolls = emptyList(),
+            hasBonusRoll = true,
             currentTurn = 0,
             turnPhase = TurnPhase.ROLL,
         )
+        _selectedRollIndex.value = 0
         _isDiceAnimating.value = false
         _isPawnAnimating.value = false
         _screen.value = AppScreen.Game(matchId = null, isOnline = false)
         requestCameraReset()
-        showBanner("Tap Roll Die or tap the 3D die!")
+        showBanner("${rules.mode.label} Mode · Tap Roll Die!")
         maybeScheduleBotTurn()
     }
 
@@ -251,33 +304,30 @@ class LudoViewModel(
                 displayName = _displayName.value,
                 preferredMaxPlayers = _preferredPlayerCount.value,
                 characterLook = _characterLook.value,
+                preferredRules = _selectedRules.value,
             )
             _isBusy.value = false
-            result.onSuccess { match ->
-                enterOnlineMatch(match)
-            }.onFailure { err ->
-                _errorMessage.value = err.message ?: "Quick match failed. Please try again."
-            }
+            result.onSuccess { match -> enterOnlineMatch(match) }
+                .onFailure { err -> _errorMessage.value = err.message ?: "Quick match failed. Please try again." }
         }
     }
 
-    fun createPrivateRoom() {
+    fun createPrivateRoom(rules: GameRules = _selectedRules.value) {
         if (_isBusy.value) return
         _isBusy.value = true
         _errorMessage.value = null
+        _selectedRules.value = rules
         viewModelScope.launch {
             val result = repository.createMatch(
                 displayName = _displayName.value,
                 maxPlayers = _preferredPlayerCount.value,
                 publicMatch = false,
                 hostLook = _characterLook.value,
+                rules = rules,
             )
             _isBusy.value = false
-            result.onSuccess { match ->
-                enterOnlineMatch(match)
-            }.onFailure { err ->
-                _errorMessage.value = err.message ?: "Could not create room."
-            }
+            result.onSuccess { match -> enterOnlineMatch(match) }
+                .onFailure { err -> _errorMessage.value = err.message ?: "Could not create room." }
         }
     }
 
@@ -292,11 +342,8 @@ class LudoViewModel(
                 characterLook = _characterLook.value,
             )
             _isBusy.value = false
-            result.onSuccess { match ->
-                enterOnlineMatch(match)
-            }.onFailure { err ->
-                _errorMessage.value = err.message ?: "Could not join room."
-            }
+            result.onSuccess { match -> enterOnlineMatch(match) }
+                .onFailure { err -> _errorMessage.value = err.message ?: "Could not join room." }
         }
     }
 
@@ -307,9 +354,7 @@ class LudoViewModel(
         viewModelScope.launch {
             val result = repository.startMatchNow(match.id)
             _isBusy.value = false
-            result.onFailure { err ->
-                _errorMessage.value = err.message ?: "Could not start match."
-            }
+            result.onFailure { err -> _errorMessage.value = err.message ?: "Could not start match." }
         }
     }
 
@@ -319,7 +364,9 @@ class LudoViewModel(
         statsRecordedForMatch = false
         sessionCaptures = 0
         _activeMatch.value = match
-        _gameState.value = match.toGameState()
+        val initial = match.toGameState()
+        _gameState.value = initial
+        syncSelectedRollIndex(initial)
         _isDiceAnimating.value = false
         _isPawnAnimating.value = false
         _screen.value = if (match.status == LudoMatch.STATUS_WAITING) {
@@ -351,6 +398,7 @@ class LudoViewModel(
                     val rollChanged = incoming.rollSeq != prevState.rollSeq
                     val moveChanged = incoming.moveSeq != prevState.moveSeq
                     _gameState.value = incoming
+                    syncSelectedRollIndex(incoming)
 
                     if (rollChanged && incoming.lastDiceValue in 1..6) {
                         _isDiceAnimating.value = true
@@ -371,7 +419,6 @@ class LudoViewModel(
                         }
                     }
 
-                    // If we didn't trigger this roll/move locally, still schedule host bot turns
                     if (prevMatch?.status != live.status || rollChanged || moveChanged) {
                         maybeScheduleBotTurn()
                     }
@@ -385,14 +432,15 @@ class LudoViewModel(
         val scr = _screen.value
         if (scr !is AppScreen.Game) return
         val state = _gameState.value
-        if (state.turnPhase != TurnPhase.ROLL || _isDiceAnimating.value || _isPawnAnimating.value) return
-        if (!forceFromBot && !canCurrentUserAct()) return
+        if (state.turnPhase == TurnPhase.FINISHED || _isDiceAnimating.value || _isPawnAnimating.value) return
+        if (!forceFromBot && !canRollNow()) return
 
         val value = Random.nextInt(1, 7)
         val seed = Random.nextLong(1L, Long.MAX_VALUE)
         val next = LudoGameEngine.applyRoll(state, value, seed)
         _isDiceAnimating.value = true
         _gameState.value = next
+        syncSelectedRollIndex(next)
         if (next.eventMessage.isNotBlank()) showBanner(next.eventMessage)
 
         if (scr.isOnline && scr.matchId != null) {
@@ -404,19 +452,24 @@ class LudoViewModel(
         }
     }
 
-    fun movePawn(pawnIndex: Int, forceFromBot: Boolean = false) {
+    fun movePawn(
+        pawnIndex: Int,
+        rollIndex: Int = _selectedRollIndex.value,
+        forceFromBot: Boolean = false,
+    ) {
         val scr = _screen.value
         if (scr !is AppScreen.Game) return
         val state = _gameState.value
-        if (state.turnPhase != TurnPhase.MOVE || _isDiceAnimating.value || _isPawnAnimating.value) return
+        if (state.turnPhase == TurnPhase.FINISHED || _isDiceAnimating.value || _isPawnAnimating.value) return
         if (!forceFromBot && !canCurrentUserAct()) return
 
-        val outcome = LudoGameEngine.applyMove(state, pawnIndex) ?: return
+        val outcome = LudoGameEngine.applyMove(state, pawnIndex, rollIndex) ?: return
         if (outcome.capturedGlobalPawn >= 0 && (!scr.isOnline || state.currentTurn == localOnlineSeat())) {
             sessionCaptures += 1
         }
         _isPawnAnimating.value = true
         _gameState.value = outcome.nextState
+        syncSelectedRollIndex(outcome.nextState)
         if (outcome.nextState.eventMessage.isNotBlank()) showBanner(outcome.nextState.eventMessage)
 
         if (scr.isOnline && scr.matchId != null) {
@@ -436,19 +489,22 @@ class LudoViewModel(
 
     fun moveSingleLegalPawnIfAvailable() {
         val legal = currentLegalMoves()
-        if (legal.size == 1) movePawn(legal.first())
+        if (legal.size == 1) movePawn(legal.first(), _selectedRollIndex.value)
     }
 
     fun onDiceAnimationFinished() {
         _isDiceAnimating.value = false
         val state = _gameState.value
-        if (state.turnPhase == TurnPhase.MOVE && canCurrentUserAct()) {
-            val legal = LudoGameEngine.legalMoves(state)
+        syncSelectedRollIndex(state)
+        // Auto-move only when player CANNOT roll again and there is exactly 1 banked roll with 1 legal move
+        if (!state.hasBonusRoll && state.pendingRolls.size <= 1 && state.turnPhase == TurnPhase.MOVE && canCurrentUserAct()) {
+            val legal = currentLegalMoves()
             if (legal.size == 1) {
                 viewModelScope.launch {
                     delay(260L)
-                    if (_gameState.value.rollSeq == state.rollSeq && _gameState.value.turnPhase == TurnPhase.MOVE && canCurrentUserAct()) {
-                        movePawn(legal.first())
+                    val live = _gameState.value
+                    if (live.rollSeq == state.rollSeq && !live.hasBonusRoll && live.turnPhase == TurnPhase.MOVE && canCurrentUserAct()) {
+                        movePawn(legal.first(), _selectedRollIndex.value)
                     }
                 }
             }
@@ -477,17 +533,21 @@ class LudoViewModel(
         }
 
         botJob = viewModelScope.launch {
-            delay(520L)
+            delay(500L)
             val live = _gameState.value
             if (_isDiceAnimating.value || _isPawnAnimating.value) return@launch
             if (live.seatTypes[live.currentTurn] != SeatType.BOT) return@launch
-            when (live.turnPhase) {
-                TurnPhase.ROLL -> rollDice(forceFromBot = true)
-                TurnPhase.MOVE -> {
-                    val choice = LudoGameEngine.chooseBotMove(live)
-                    if (choice >= 0) movePawn(choice, forceFromBot = true)
+            when {
+                live.hasBonusRoll && live.pendingRolls.size < LudoGameEngine.MAX_BANKED_ROLLS -> {
+                    rollDice(forceFromBot = true)
                 }
-                TurnPhase.FINISHED -> Unit
+                live.pendingRolls.isNotEmpty() || live.turnPhase == TurnPhase.MOVE -> {
+                    val action = LudoGameEngine.chooseBotAction(live)
+                    if (action != null) {
+                        movePawn(action.second, rollIndex = action.first, forceFromBot = true)
+                    }
+                }
+                else -> rollDice(forceFromBot = true)
             }
         }
     }
@@ -495,7 +555,7 @@ class LudoViewModel(
     fun playAgain() {
         val scr = _screen.value
         if (scr is AppScreen.Game && !scr.isOnline) {
-            startLocalMatch(lastLocalModeConfig.first, lastLocalModeConfig.second)
+            startLocalMatch(lastLocalModeConfig.first, lastLocalModeConfig.second, _selectedRules.value)
         } else {
             leaveCurrentScreen()
             startQuickMatch()

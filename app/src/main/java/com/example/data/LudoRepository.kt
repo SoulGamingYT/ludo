@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.game3d.CharacterLook
+import com.example.game3d.GameRules
 import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameState
 import com.google.firebase.Firebase
@@ -238,6 +239,7 @@ class LudoRepository(
         maxPlayers: Int,
         publicMatch: Boolean,
         hostLook: CharacterLook = CharacterLook.defaultForSeat(0),
+        rules: GameRules = GameRules.classicPreset(),
     ): Result<LudoMatch> {
         var docPath = "matches"
         return try {
@@ -288,6 +290,10 @@ class LudoRepository(
                 "lastMovedPawn" to -1L,
                 "lastCapturedPawn" to -1L,
                 "pawns" to List(16) { LudoBoardGeometry.STEP_YARD.toLong() },
+                "rules" to rules.encode(),
+                "pendingRolls" to emptyList<Long>(),
+                "hasBonusRoll" to true,
+                "seatKills" to listOf(0L, 0L, 0L, 0L),
                 "winnerSeat" to -1L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -305,6 +311,10 @@ class LudoRepository(
                 seatNames = seatNames,
                 seatTypes = seatTypes,
                 seatLooks = seatLooks,
+                rules = rules.encode(),
+                pendingRolls = emptyList(),
+                hasBonusRoll = true,
+                seatKills = listOf(0L, 0L, 0L, 0L),
             )
             Result.success(created)
         } catch (e: CancellationException) {
@@ -320,6 +330,7 @@ class LudoRepository(
         displayName: String,
         preferredMaxPlayers: Int,
         characterLook: CharacterLook = CharacterLook.defaultForSeat(0),
+        preferredRules: GameRules = GameRules.classicPreset(),
     ): Result<LudoMatch> {
         return try {
             val uid = requireUserId()
@@ -331,7 +342,11 @@ class LudoRepository(
                 .await()
 
             val candidates = snap.toObjects(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                .filter { it.maxPlayers.toInt() == preferredMaxPlayers && it.memberUids.size < it.maxPlayers.toInt() }
+                .filter {
+                    it.maxPlayers.toInt() == preferredMaxPlayers &&
+                        it.memberUids.size < it.maxPlayers.toInt() &&
+                        GameRules.decode(it.rules).mode == preferredRules.mode
+                }
 
             // Rejoin own open waiting room if already hosting one
             val ownRoom = candidates.firstOrNull { uid in it.memberUids }
@@ -342,7 +357,7 @@ class LudoRepository(
                 if (joined.isSuccess) return joined
             }
 
-            createMatch(displayName, preferredMaxPlayers, publicMatch = true, hostLook = characterLook)
+            createMatch(displayName, preferredMaxPlayers, publicMatch = true, hostLook = characterLook, rules = preferredRules)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -489,6 +504,9 @@ class LudoRepository(
                     "lastMovedPawn" to next.lastMovedPawn.toLong(),
                     "lastCapturedPawn" to next.lastCapturedPawn.toLong(),
                     "pawns" to next.pawns.map { it.toLong() },
+                    "pendingRolls" to next.pendingRolls.map { it.toLong() },
+                    "hasBonusRoll" to next.hasBonusRoll,
+                    "seatKills" to next.seatKills.map { it.toLong() },
                     "winnerSeat" to next.winnerSeat.toLong(),
                     "status" to status,
                     "updatedAt" to FieldValue.serverTimestamp(),

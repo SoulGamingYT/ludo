@@ -149,7 +149,23 @@
         },
         "pawns": {
           "type": "array",
-          "description": "Fixed 16-element array of relative step positions (-1 yard, 0-50 track, 51-55 home stretch, 56 finished)."
+          "description": "Fixed 16-element array of relative step positions (-1 yard, 0-50 track, 51-55 home stretch, 56 finished, 60 outer loop step 51)."
+        },
+        "rules": {
+          "type": "string",
+          "description": "Optional encoded match rules string (mode|killRequired|singlePawnWins|safeStars|threeSixes|openOneOrSix|stackSixes)."
+        },
+        "pendingRolls": {
+          "type": "array",
+          "description": "Optional banked dice values waiting to be played during the active turn."
+        },
+        "hasBonusRoll": {
+          "type": "boolean",
+          "description": "Optional flag indicating the active player may roll the die right now."
+        },
+        "seatKills": {
+          "type": "array",
+          "description": "Optional fixed 4-element array tracking opponent captures per seat."
         },
         "winnerSeat": {
           "type": "integer",

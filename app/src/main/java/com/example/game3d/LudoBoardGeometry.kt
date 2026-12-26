@@ -23,6 +23,8 @@ object LudoBoardGeometry {
     const val STEP_HOME_STRETCH_START = 51
     const val STEP_FINISHED = 56
     const val OUTER_TRACK_COUNT = 52
+    /** Encodes outer-track step 51 (right before seat start) when looping without a kill. */
+    const val STEP_OUTER_51 = 60
 
     val START_INDEX = intArrayOf(0, 13, 26, 39)
     val SAFE_TRACK_INDICES = setOf(0, 8, 13, 21, 26, 34, 39, 47)
@@ -96,13 +98,28 @@ object LudoBoardGeometry {
         z = cell.row - 7f,
     )
 
+    /** Maps an outer-ring relative step (0..51) into its stored pawn step encoding. */
+    fun fromOuterStep(outerStep: Int): Int =
+        if (outerStep == 51) STEP_OUTER_51 else outerStep
+
+    /** Converts a stored step into 0..51 outer-ring relative step, or -1 if yard / home lane / finished. */
+    fun toOuterStep(step: Int): Int = when {
+        step == STEP_OUTER_51 -> 51
+        step in 0 until STEP_HOME_STRETCH_START -> step
+        else -> -1
+    }
+
     /** Returns global outer track index (0..51), or -1 if pawn is in yard / home stretch / finished. */
     fun toGlobalTrackIndex(seat: Int, step: Int): Int {
-        if (step < 0 || step >= STEP_HOME_STRETCH_START) return -1
-        return (START_INDEX[seat] + step) % OUTER_TRACK_COUNT
+        val outer = toOuterStep(step)
+        if (outer < 0) return -1
+        return (START_INDEX[seat] + outer) % OUTER_TRACK_COUNT
     }
 
     fun isSafeStep(seat: Int, step: Int): Boolean {
+        if (step == STEP_OUTER_51) {
+            return ((START_INDEX[seat] + 51) % OUTER_TRACK_COUNT) in SAFE_TRACK_INDICES
+        }
         if (step < 0 || step >= STEP_HOME_STRETCH_START) return true
         val globalIdx = toGlobalTrackIndex(seat, step)
         return globalIdx in SAFE_TRACK_INDICES
@@ -111,6 +128,7 @@ object LudoBoardGeometry {
     fun pawnWorldPosition(seat: Int, pawnIndex: Int, step: Int): Vec3 {
         val cell = when {
             step <= STEP_YARD -> YARD_PEDESTALS[seat][pawnIndex]
+            step == STEP_OUTER_51 -> OUTER_TRACK[(START_INDEX[seat] + 51) % OUTER_TRACK_COUNT]
             step < STEP_HOME_STRETCH_START -> OUTER_TRACK[toGlobalTrackIndex(seat, step)]
             step < STEP_FINISHED -> HOME_STRETCHES[seat][step - STEP_HOME_STRETCH_START]
             else -> FINISHED_SLOTS[seat][pawnIndex]

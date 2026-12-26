@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.annotation.Keep
 import com.example.game3d.CharacterLook
+import com.example.game3d.GameRules
 import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -52,6 +53,10 @@ data class LudoMatch(
     val lastMovedPawn: Long = -1L,
     val lastCapturedPawn: Long = -1L,
     val pawns: List<Long> = List(16) { LudoBoardGeometry.STEP_YARD.toLong() },
+    val rules: String = GameRules.DEFAULT_ENCODED,
+    val pendingRolls: List<Long> = emptyList(),
+    val hasBonusRoll: Boolean = true,
+    val seatKills: List<Long> = listOf(0L, 0L, 0L, 0L),
     val winnerSeat: Long = -1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -79,11 +84,18 @@ data class LudoMatch(
             }
         }
         val phase = enumValues<TurnPhase>().firstOrNull { it.name == turnPhase } ?: TurnPhase.ROLL
+        val safeRules = GameRules.decode(rules)
+        val safeKills = IntArray(4) { i -> (seatKills.getOrNull(i) ?: 0L).toInt().coerceAtLeast(0) }
+        val safePending = pendingRolls.map { it.toInt() }.filter { it in 1..6 }.take(6)
         return LudoGameState(
             pawns = safePawns,
             seatTypes = safeTypes,
             seatNames = safeNames,
             seatLooks = safeLooks,
+            rules = safeRules,
+            seatKills = safeKills,
+            pendingRolls = safePending,
+            hasBonusRoll = hasBonusRoll,
             currentTurn = currentTurn.toInt().coerceIn(0, 3),
             turnPhase = phase,
             lastDiceValue = lastDiceValue.toInt().coerceIn(0, 6),

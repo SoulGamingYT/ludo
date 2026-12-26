@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +67,8 @@ import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.game3d.CharacterLook
 import com.example.game3d.CharacterPalettes
+import com.example.game3d.GameMode
+import com.example.game3d.GameRules
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.GlassBorder
@@ -87,13 +90,15 @@ fun LobbyScreen(
     profileState: UiState<UserProfile?>,
     openLobbiesState: UiState<List<LudoMatch>>,
     preferredPlayerCount: Int,
+    selectedRules: GameRules,
     isBusy: Boolean,
     errorMessage: String?,
     onSelectPlayerCount: (Int) -> Unit,
+    onSetRules: (GameRules) -> Unit,
     onQuickMatch: () -> Unit,
-    onCreatePrivateRoom: () -> Unit,
+    onCreatePrivateRoom: (GameRules) -> Unit,
     onJoinByCode: (String) -> Unit,
-    onStartLocalMatch: (humans: Int, total: Int) -> Unit,
+    onStartLocalMatch: (humans: Int, total: Int, rules: GameRules) -> Unit,
     onSaveProfile: (name: String, title: String, bio: String, look: CharacterLook, onDone: (Result<Unit>) -> Unit) -> Unit,
     onDismissError: () -> Unit,
     onSignOut: () -> Unit,
@@ -102,6 +107,8 @@ fun LobbyScreen(
     var showJoinDialog by remember { mutableStateOf(false) }
     var showLocalDialog by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
+    var showRulesDialog by remember { mutableStateOf(false) }
+    var showHostRulesDialog by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
@@ -226,6 +233,11 @@ fun LobbyScreen(
                     style = MaterialTheme.typography.displayMedium,
                     color = ChampagneGold,
                 )
+                Text(
+                    text = "v1.2.0 · ${selectedRules.mode.label} · ${if (selectedRules.killRequiredForHome) "Kill for Home" else "No Kill"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MutedIvory,
+                )
             }
 
             // Primary Controls Panel
@@ -271,6 +283,70 @@ fun LobbyScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    // Game Mode Toggle (Classic / Quick) + Custom Rules Settings button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PlayerCountPill(
+                            label = "Classic",
+                            selected = selectedRules.mode == GameMode.CLASSIC,
+                            onClick = {
+                                onSetRules(
+                                    GameRules.classicPreset().copy(
+                                        safeStarsEnabled = selectedRules.safeStarsEnabled,
+                                        threeSixesCancel = selectedRules.threeSixesCancel,
+                                        openOnOneOrSix = selectedRules.openOnOneOrSix,
+                                        stackSixRolls = selectedRules.stackSixRolls,
+                                    ),
+                                )
+                            },
+                            tag = "mode_classic_button",
+                        )
+                        PlayerCountPill(
+                            label = "Quick",
+                            selected = selectedRules.mode == GameMode.QUICK,
+                            onClick = {
+                                onSetRules(
+                                    GameRules.quickPreset().copy(
+                                        safeStarsEnabled = selectedRules.safeStarsEnabled,
+                                        threeSixesCancel = selectedRules.threeSixesCancel,
+                                        openOnOneOrSix = selectedRules.openOnOneOrSix,
+                                        stackSixRolls = selectedRules.stackSixRolls,
+                                    ),
+                                )
+                            },
+                            tag = "mode_quick_button",
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = WalnutSurfaceHigh,
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable { showRulesDialog = true }
+                                .testTag("open_rules_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Match Rules",
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text("Rules", style = MaterialTheme.typography.labelLarge, color = ChampagneGold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     // Hero Quick Match Button
                     Button(
                         onClick = onQuickMatch,
@@ -295,7 +371,7 @@ fun LobbyScreen(
                             Icon(Icons.Rounded.Bolt, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${stringResource(R.string.quick_match)} · ${preferredPlayerCount}P",
+                                text = "${stringResource(R.string.quick_match)} · ${selectedRules.mode.label} · ${preferredPlayerCount}P",
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
@@ -312,7 +388,7 @@ fun LobbyScreen(
                             icon = Icons.Rounded.AddCircleOutline,
                             label = "Host",
                             accent = LudoEmerald,
-                            onClick = onCreatePrivateRoom,
+                            onClick = { showHostRulesDialog = true },
                             modifier = Modifier.weight(1f).testTag("create_room_button"),
                         )
                         LobbyActionCard(
@@ -426,10 +502,38 @@ fun LobbyScreen(
     if (showLocalDialog) {
         LocalModeDialog(
             totalPlayers = preferredPlayerCount,
+            rules = selectedRules,
+            onEditRules = { showRulesDialog = true },
             onDismiss = { showLocalDialog = false },
             onSelect = { humans, total ->
                 showLocalDialog = false
-                onStartLocalMatch(humans, total)
+                onStartLocalMatch(humans, total, selectedRules)
+            },
+        )
+    }
+
+    if (showRulesDialog) {
+        MatchRulesDialog(
+            initialRules = selectedRules,
+            title = "Match Rules & Settings",
+            confirmLabel = "Save Rules",
+            onDismiss = { showRulesDialog = false },
+            onConfirm = { newRules ->
+                onSetRules(newRules)
+                showRulesDialog = false
+            },
+        )
+    }
+
+    if (showHostRulesDialog) {
+        MatchRulesDialog(
+            initialRules = selectedRules,
+            title = "Create Private Room",
+            confirmLabel = "Create Room",
+            onDismiss = { showHostRulesDialog = false },
+            onConfirm = { roomRules ->
+                showHostRulesDialog = false
+                onCreatePrivateRoom(roomRules)
             },
         )
     }
@@ -541,8 +645,9 @@ private fun OpenLobbyRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val roomRules = GameRules.decode(match.rules)
                 Text(
-                    text = "Code ${match.roomCode} · ${match.memberUids.size}/${match.maxPlayers} seated",
+                    text = "${match.roomCode} · ${roomRules.mode.label} · ${if (roomRules.killRequiredForHome) "Kill" else "No Kill"} · ${match.memberUids.size}/${match.maxPlayers}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MutedIvory,
                 )
@@ -607,6 +712,8 @@ private fun JoinByCodeDialog(
 @Composable
 private fun LocalModeDialog(
     totalPlayers: Int,
+    rules: GameRules,
+    onEditRules: () -> Unit,
     onDismiss: () -> Unit,
     onSelect: (humans: Int, total: Int) -> Unit,
 ) {
@@ -616,6 +723,35 @@ private fun LocalModeDialog(
         title = { Text("Local 3D Match", color = ChampagneGold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = WalnutSurfaceHigh,
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onEditRules)
+                        .testTag("local_edit_rules_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${rules.mode.label} · ${if (rules.killRequiredForHome) "Kill for Home" else "No Kill"}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ChampagneGold,
+                            )
+                            Text(
+                                text = "${if (rules.singlePawnWins) "1 Pawn Wins" else "4 Pawns Win"} · ${if (rules.stackSixRolls) "Stack 6s" else "Single Roll"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedIvory,
+                            )
+                        }
+                        Icon(Icons.Rounded.Tune, contentDescription = "Edit rules", tint = ChampagneGold)
+                    }
+                }
                 Button(
                     onClick = { onSelect(1, 4) },
                     colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),

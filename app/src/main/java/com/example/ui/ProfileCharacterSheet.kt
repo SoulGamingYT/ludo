@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Face
@@ -71,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.UserProfile
 import com.example.game3d.CharacterAccessory
+import com.example.game3d.CharacterFace
+import com.example.game3d.CharacterHairStyle
 import com.example.game3d.CharacterLook
 import com.example.game3d.CharacterPalettes
 import com.example.game3d.CharacterStyle
@@ -85,7 +88,7 @@ import com.example.ui.theme.VelvetSurface
 import com.example.ui.theme.WalnutSurfaceElevated
 import com.example.ui.theme.WalnutSurfaceHigh
 
-/** Modal sheet allowing players to customize both their profile card and seated 3D character. */
+/** Modal sheet allowing players to customize their profile and create truly distinct 3D characters. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileCharacterSheet(
@@ -152,7 +155,7 @@ fun ProfileCharacterSheet(
                 }
             }
 
-            // Live Character Spotlight Card
+            // Live Character Spotlight Card with one-tap Randomizer
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = WalnutSurfaceElevated,
@@ -160,14 +163,14 @@ fun ProfileCharacterSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CharacterPreviewBadge(
                         look = draftLook,
-                        modifier = Modifier.size(116.dp),
+                        modifier = Modifier.size(124.dp),
                     )
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = draftName.trim().ifBlank { "Player" },
@@ -184,28 +187,38 @@ fun ProfileCharacterSheet(
                         ) {
                             Text(
                                 text = draftTitle.ifBlank { "Royal Strategist" },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = ChampagneGold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "${draftLook.style.label} · ${draftLook.accessory.label}",
+                            text = "${draftLook.style.label} · ${draftLook.hairStyle.label} · ${draftLook.accessory.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedIvory,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (draftBio.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = draftBio,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IvoryText.copy(alpha = 0.8f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { draftLook = CharacterLook.random() },
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("randomize_character_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Casino,
+                                contentDescription = null,
+                                tint = ChampagneGold,
+                                modifier = Modifier.size(16.dp),
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Randomize", color = ChampagneGold, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -244,10 +257,10 @@ fun ProfileCharacterSheet(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (selectedTab == 0) {
-                    SectionLabel("Class / Outfit Style")
+                    SectionLabel("Archetype & Prop")
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -258,6 +271,51 @@ fun ProfileCharacterSheet(
                                 selected = draftLook.style == style,
                                 onClick = { draftLook = draftLook.copy(style = style) },
                                 tag = "style_${style.id}",
+                            )
+                        }
+                    }
+
+                    SectionLabel("Hair Style")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CharacterHairStyle.entries.forEach { hs ->
+                            SelectableChoiceChip(
+                                label = hs.label,
+                                selected = draftLook.hairStyle == hs,
+                                onClick = { draftLook = draftLook.copy(hairStyle = hs) },
+                                tag = "hairstyle_${hs.id}",
+                            )
+                        }
+                    }
+
+                    SectionLabel("Face / Expression")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CharacterFace.entries.forEach { face ->
+                            SelectableChoiceChip(
+                                label = face.label,
+                                selected = draftLook.face == face,
+                                onClick = { draftLook = draftLook.copy(face = face) },
+                                tag = "face_${face.id}",
+                            )
+                        }
+                    }
+
+                    SectionLabel("Headgear & Accessory")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CharacterAccessory.entries.forEach { acc ->
+                            SelectableChoiceChip(
+                                label = acc.label,
+                                selected = draftLook.accessory == acc,
+                                onClick = { draftLook = draftLook.copy(accessory = acc) },
+                                tag = "acc_${acc.id}",
                             )
                         }
                     }
@@ -288,30 +346,13 @@ fun ProfileCharacterSheet(
                         tagPrefix = "hair_swatch",
                         labelPrefix = "Hair color",
                     )
-
-                    SectionLabel("Accessory")
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CharacterAccessory.entries.forEach { acc ->
-                            SelectableChoiceChip(
-                                label = acc.label,
-                                selected = draftLook.accessory == acc,
-                                onClick = { draftLook = draftLook.copy(accessory = acc) },
-                                tag = "acc_${acc.id}",
-                            )
-                        }
-                    }
                 } else {
                     OutlinedTextField(
                         value = draftName,
                         onValueChange = { if (it.length <= 24) draftName = it },
                         label = { Text("Display Name") },
                         singleLine = true,
-                        supportingText = {
-                            Text("${draftName.length}/24", color = MutedIvory)
-                        },
+                        supportingText = { Text("${draftName.length}/24", color = MutedIvory) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = BurnishedGold,
                             unfocusedBorderColor = GlassBorder,
@@ -330,9 +371,7 @@ fun ProfileCharacterSheet(
                         onValueChange = { if (it.length <= 80) draftBio = it },
                         label = { Text("Short Bio / Catchphrase") },
                         maxLines = 2,
-                        supportingText = {
-                            Text("${draftBio.length}/80", color = MutedIvory)
-                        },
+                        supportingText = { Text("${draftBio.length}/80", color = MutedIvory) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = BurnishedGold,
                             unfocusedBorderColor = GlassBorder,
@@ -385,7 +424,6 @@ fun ProfileCharacterSheet(
                 )
             }
 
-            // Bottom Actions
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -407,18 +445,12 @@ fun ProfileCharacterSheet(
                     onClick = {
                         saveError = null
                         isSaving = true
-                        onSave(
-                            draftName,
-                            draftTitle,
-                            draftBio,
-                            draftLook,
-                        ) { result ->
+                        onSave(draftName, draftTitle, draftBio, draftLook) { result ->
                             isSaving = false
-                            result.onSuccess {
-                                onDismiss()
-                            }.onFailure { err ->
-                                saveError = err.message ?: "Could not save changes. Please retry."
-                            }
+                            result.onSuccess { onDismiss() }
+                                .onFailure { err ->
+                                    saveError = err.message ?: "Could not save changes. Please retry."
+                                }
                         }
                     },
                     enabled = !isSaving && draftName.trim().isNotEmpty(),
@@ -543,7 +575,6 @@ private fun ColorSwatchRow(
     ) {
         colors.forEachIndexed { idx, color ->
             val selected = idx == selectedIndex
-            // Reserve full 48.dp x 48.dp touch target around the visual swatch circle
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -597,7 +628,7 @@ private fun StatMiniCard(label: String, value: String, modifier: Modifier = Modi
     }
 }
 
-/** Crisp animated Compose Canvas character portrait preview matching the 3D seated avatar. */
+/** Rich animated Compose Canvas preview mirroring all 6 archetypes, props, hair styles, accessories & faces. */
 @Composable
 fun CharacterPreviewBadge(
     look: CharacterLook,
@@ -624,14 +655,10 @@ fun CharacterPreviewBadge(
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.radialGradient(
-                    colors = listOf(
-                        outfit.copy(alpha = 0.28f),
-                        WalnutSurfaceHigh,
-                        ObsidianBg,
-                    ),
+                    colors = listOf(outfit.copy(alpha = 0.30f), WalnutSurfaceHigh, ObsidianBg),
                 ),
             )
-            .border(1.5.dp, BurnishedGold.copy(alpha = 0.7f), RoundedCornerShape(18.dp)),
+            .border(1.5.dp, BurnishedGold.copy(alpha = 0.72f), RoundedCornerShape(18.dp)),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -639,113 +666,244 @@ fun CharacterPreviewBadge(
             val cx = w * 0.5f
             val dy = bob
 
+            // Cape / scarf behind body
+            if (safe.style == CharacterStyle.KNIGHT || safe.style == CharacterStyle.MONARCH) {
+                drawRoundRect(
+                    color = if (safe.style == CharacterStyle.KNIGHT) outfit.copy(alpha = 0.7f) else Color(0xFF282236),
+                    topLeft = Offset(cx - w * 0.28f, h * 0.54f + dy),
+                    size = Size(w * 0.56f, h * 0.34f),
+                    cornerRadius = CornerRadius(14f, 14f),
+                )
+            } else if (safe.style == CharacterStyle.ROGUE) {
+                val scarf = Path().apply {
+                    moveTo(cx + w * 0.14f, h * 0.52f + dy)
+                    lineTo(cx + w * 0.40f, h * 0.64f + dy)
+                    lineTo(cx + w * 0.32f, h * 0.78f + dy)
+                    lineTo(cx + w * 0.10f, h * 0.60f + dy)
+                    close()
+                }
+                drawPath(scarf, color = outfit.copy(alpha = 0.85f))
+            }
+
+            // Long hair back curtain
+            val headCenter = Offset(cx, h * 0.37f + dy)
+            val headR = w * 0.165f
+            if (safe.hairStyle == CharacterHairStyle.LONG) {
+                drawRoundRect(
+                    color = hair,
+                    topLeft = Offset(headCenter.x - headR * 1.15f, headCenter.y - headR * 0.2f),
+                    size = Size(headR * 2.3f, headR * 1.8f),
+                    cornerRadius = CornerRadius(14f, 14f),
+                )
+            } else if (safe.hairStyle == CharacterHairStyle.PONYTAIL) {
+                drawCircle(hair, radius = headR * 0.50f, center = Offset(cx + headR * 1.05f, headCenter.y - headR * 0.12f))
+                drawCircle(hair, radius = headR * 0.38f, center = Offset(cx + headR * 1.24f, headCenter.y + headR * 0.34f))
+            }
+
             // Stool cushion edge at bottom
             drawRoundRect(
                 color = Color(0xFF4A3122),
-                topLeft = Offset(cx - w * 0.33f, h * 0.85f),
-                size = Size(w * 0.66f, h * 0.14f),
+                topLeft = Offset(cx - w * 0.34f, h * 0.86f),
+                size = Size(w * 0.68f, h * 0.13f),
                 cornerRadius = CornerRadius(12f, 12f),
-            )
-            drawRoundRect(
-                color = outfit.copy(alpha = 0.85f),
-                topLeft = Offset(cx - w * 0.29f, h * 0.81f),
-                size = Size(w * 0.58f, h * 0.08f),
-                cornerRadius = CornerRadius(10f, 10f),
             )
 
             // Arms
+            val armOffset = if (safe.style == CharacterStyle.TITAN) w * 0.34f else w * 0.28f
+            val armW = if (safe.style == CharacterStyle.TITAN) w * 0.15f else w * 0.115f
             drawRoundRect(
                 color = outfit,
-                topLeft = Offset(cx - w * 0.30f, h * 0.56f + dy),
-                size = Size(w * 0.12f, h * 0.25f),
+                topLeft = Offset(cx - armOffset, h * 0.56f + dy),
+                size = Size(armW, h * 0.25f),
                 cornerRadius = CornerRadius(14f, 14f),
             )
             drawRoundRect(
                 color = outfit,
-                topLeft = Offset(cx + w * 0.18f, h * 0.56f + dy),
-                size = Size(w * 0.12f, h * 0.25f),
+                topLeft = Offset(cx + armOffset - armW, h * 0.56f + dy),
+                size = Size(armW, h * 0.25f),
                 cornerRadius = CornerRadius(14f, 14f),
             )
-            // Hands
-            drawCircle(skin, radius = w * 0.055f, center = Offset(cx - w * 0.24f, h * 0.80f + dy))
-            drawCircle(skin, radius = w * 0.055f, center = Offset(cx + w * 0.24f, h * 0.80f + dy))
+            drawCircle(skin, radius = if (safe.style == CharacterStyle.TITAN) w * 0.068f else w * 0.052f, center = Offset(cx - armOffset + armW * 0.5f, h * 0.80f + dy))
+            drawCircle(skin, radius = if (safe.style == CharacterStyle.TITAN) w * 0.068f else w * 0.052f, center = Offset(cx + armOffset - armW * 0.5f, h * 0.80f + dy))
 
-            // Torso (flared robe for SAGE)
+            // Torso shape by archetype
+            val torsoHalf = when (safe.style) {
+                CharacterStyle.TITAN -> w * 0.27f
+                CharacterStyle.SAGE, CharacterStyle.MONARCH -> w * 0.21f
+                else -> w * 0.19f
+            }
+            val bottomHalf = when (safe.style) {
+                CharacterStyle.SAGE, CharacterStyle.MONARCH -> w * 0.28f
+                CharacterStyle.TITAN -> w * 0.22f
+                else -> w * 0.18f
+            }
             val torsoPath = Path().apply {
-                if (safe.style == CharacterStyle.SAGE) {
-                    moveTo(cx - w * 0.18f, h * 0.54f + dy)
-                    lineTo(cx + w * 0.18f, h * 0.54f + dy)
-                    lineTo(cx + w * 0.26f, h * 0.85f + dy)
-                    lineTo(cx - w * 0.26f, h * 0.85f + dy)
-                } else {
-                    moveTo(cx - w * 0.20f, h * 0.54f + dy)
-                    lineTo(cx + w * 0.20f, h * 0.54f + dy)
-                    lineTo(cx + w * 0.18f, h * 0.84f + dy)
-                    lineTo(cx - w * 0.18f, h * 0.84f + dy)
-                }
+                moveTo(cx - torsoHalf, h * 0.54f + dy)
+                lineTo(cx + torsoHalf, h * 0.54f + dy)
+                lineTo(cx + bottomHalf, h * 0.86f + dy)
+                lineTo(cx - bottomHalf, h * 0.86f + dy)
                 close()
             }
             drawPath(torsoPath, color = outfit)
 
-            // Shoulder mantle for KNIGHT / SAGE
-            if (safe.style == CharacterStyle.KNIGHT || safe.style == CharacterStyle.SAGE) {
-                val mantleCol = if (safe.style == CharacterStyle.KNIGHT) BurnishedGold else ChampagneGold.copy(alpha = 0.72f)
-                drawRoundRect(
-                    color = mantleCol,
-                    topLeft = Offset(cx - w * 0.25f, h * 0.51f + dy),
-                    size = Size(w * 0.50f, h * 0.10f),
-                    cornerRadius = CornerRadius(14f, 14f),
-                )
+            // Shoulder pauldrons / ruff / scarf collar
+            when (safe.style) {
+                CharacterStyle.KNIGHT -> {
+                    drawCircle(BurnishedGold, radius = w * 0.085f, center = Offset(cx - w * 0.22f, h * 0.56f + dy))
+                    drawCircle(BurnishedGold, radius = w * 0.085f, center = Offset(cx + w * 0.22f, h * 0.56f + dy))
+                }
+                CharacterStyle.TITAN -> {
+                    drawCircle(Color(0xFF5A3B28), radius = w * 0.105f, center = Offset(cx - w * 0.28f, h * 0.56f + dy))
+                    drawCircle(Color(0xFF5A3B28), radius = w * 0.105f, center = Offset(cx + w * 0.28f, h * 0.56f + dy))
+                }
+                CharacterStyle.SAGE, CharacterStyle.MONARCH -> {
+                    drawRoundRect(
+                        color = if (safe.style == CharacterStyle.MONARCH) BurnishedGold else ChampagneGold.copy(alpha = 0.72f),
+                        topLeft = Offset(cx - w * 0.24f, h * 0.50f + dy),
+                        size = Size(w * 0.48f, h * 0.09f),
+                        cornerRadius = CornerRadius(14f, 14f),
+                    )
+                }
+                CharacterStyle.ROGUE -> {
+                    drawRoundRect(
+                        color = outfit.copy(alpha = 0.95f),
+                        topLeft = Offset(cx - w * 0.18f, h * 0.49f + dy),
+                        size = Size(w * 0.36f, h * 0.08f),
+                        cornerRadius = CornerRadius(14f, 14f),
+                    )
+                }
+                CharacterStyle.CLASSIC -> Unit
             }
 
-            // Chest emblem
+            // Chest emblem & props
             drawRoundRect(
                 color = BurnishedGold,
                 topLeft = Offset(cx - w * 0.055f, h * 0.64f + dy),
-                size = Size(w * 0.11f, h * 0.09f),
+                size = Size(w * 0.11f, h * 0.085f),
                 cornerRadius = CornerRadius(6f, 6f),
             )
+            when (safe.style) {
+                CharacterStyle.KNIGHT -> {
+                    val shield = Path().apply {
+                        moveTo(cx - w * 0.40f, h * 0.62f + dy)
+                        lineTo(cx - w * 0.24f, h * 0.62f + dy)
+                        lineTo(cx - w * 0.24f, h * 0.76f + dy)
+                        lineTo(cx - w * 0.32f, h * 0.84f + dy)
+                        lineTo(cx - w * 0.40f, h * 0.76f + dy)
+                        close()
+                    }
+                    drawPath(shield, color = BurnishedGold)
+                }
+                CharacterStyle.SAGE -> {
+                    drawLine(Color(0xFF6B4630), Offset(cx + w * 0.34f, h * 0.28f + dy), Offset(cx + w * 0.34f, h * 0.86f + dy), strokeWidth = 6f, cap = StrokeCap.Round)
+                    drawCircle(Color(0xFF72E5FF), radius = w * 0.068f, center = Offset(cx + w * 0.34f, h * 0.26f + dy))
+                }
+                CharacterStyle.MONARCH -> {
+                    drawLine(BurnishedGold, Offset(cx + w * 0.34f, h * 0.34f + dy), Offset(cx + w * 0.34f, h * 0.86f + dy), strokeWidth = 5f, cap = StrokeCap.Round)
+                    drawCircle(outfit, radius = w * 0.056f, center = Offset(cx + w * 0.34f, h * 0.32f + dy))
+                    drawCircle(BurnishedGold, radius = w * 0.056f, center = Offset(cx + w * 0.34f, h * 0.32f + dy), style = Stroke(width = 3f))
+                }
+                else -> Unit
+            }
 
             // Neck & Head
             drawRoundRect(
                 color = skin,
-                topLeft = Offset(cx - w * 0.06f, h * 0.47f + dy),
-                size = Size(w * 0.12f, h * 0.08f),
+                topLeft = Offset(cx - w * 0.055f, h * 0.47f + dy),
+                size = Size(w * 0.11f, h * 0.08f),
             )
-            val headCenter = Offset(cx, h * 0.36f + dy)
-            val headR = w * 0.175f
             drawCircle(color = skin, radius = headR, center = headCenter)
 
-            // Hair cap
-            drawArc(
-                color = hair,
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(headCenter.x - headR * 1.07f, headCenter.y - headR * 1.07f),
-                size = Size(headR * 2.14f, headR * 1.92f),
-            )
+            // Hair styles
+            when (safe.hairStyle) {
+                CharacterHairStyle.SHORT, CharacterHairStyle.PONYTAIL, CharacterHairStyle.LONG -> {
+                    drawArc(
+                        color = hair,
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = true,
+                        topLeft = Offset(headCenter.x - headR * 1.07f, headCenter.y - headR * 1.07f),
+                        size = Size(headR * 2.14f, headR * 1.92f),
+                    )
+                }
+                CharacterHairStyle.SPIKY -> {
+                    drawArc(
+                        color = hair,
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = true,
+                        topLeft = Offset(headCenter.x - headR * 1.05f, headCenter.y - headR * 1.05f),
+                        size = Size(headR * 2.1f, headR * 1.75f),
+                    )
+                    val spikes = Path().apply {
+                        moveTo(cx - headR * 0.85f, headCenter.y - headR * 0.55f)
+                        lineTo(cx - headR * 0.95f, headCenter.y - headR * 1.30f)
+                        lineTo(cx - headR * 0.32f, headCenter.y - headR * 0.95f)
+                        lineTo(cx, headCenter.y - headR * 1.48f)
+                        lineTo(cx + headR * 0.32f, headCenter.y - headR * 0.95f)
+                        lineTo(cx + headR * 0.95f, headCenter.y - headR * 1.30f)
+                        lineTo(cx + headR * 0.85f, headCenter.y - headR * 0.55f)
+                        close()
+                    }
+                    drawPath(spikes, color = hair)
+                }
+                CharacterHairStyle.MOHAWK -> {
+                    drawRoundRect(
+                        color = hair,
+                        topLeft = Offset(cx - headR * 0.22f, headCenter.y - headR * 1.42f),
+                        size = Size(headR * 0.44f, headR * 0.65f),
+                        cornerRadius = CornerRadius(10f, 10f),
+                    )
+                }
+                CharacterHairStyle.BALD -> Unit
+            }
 
             // Eyes & shine
             val eyeY = headCenter.y + headR * 0.08f
             val eyeDx = headR * 0.36f
-            drawCircle(Color(0xFF191721), radius = headR * 0.14f, center = Offset(cx - eyeDx, eyeY))
-            drawCircle(Color(0xFF191721), radius = headR * 0.14f, center = Offset(cx + eyeDx, eyeY))
-            drawCircle(Color.White, radius = headR * 0.05f, center = Offset(cx - eyeDx + 2.5f, eyeY - 2.5f))
-            drawCircle(Color.White, radius = headR * 0.05f, center = Offset(cx + eyeDx + 2.5f, eyeY - 2.5f))
+            drawCircle(Color(0xFF191721), radius = headR * 0.13f, center = Offset(cx - eyeDx, eyeY))
+            drawCircle(Color(0xFF191721), radius = headR * 0.13f, center = Offset(cx + eyeDx, eyeY))
+            drawCircle(Color.White, radius = headR * 0.048f, center = Offset(cx - eyeDx + 2.5f, eyeY - 2.5f))
+            drawCircle(Color.White, radius = headR * 0.048f, center = Offset(cx + eyeDx + 2.5f, eyeY - 2.5f))
 
-            // Smile
-            drawArc(
-                color = Color(0xFF4A2E22).copy(alpha = 0.7f),
-                startAngle = 20f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(cx - headR * 0.25f, headCenter.y + headR * 0.22f),
-                size = Size(headR * 0.50f, headR * 0.28f),
-                style = Stroke(width = 3.2f, cap = StrokeCap.Round),
-            )
+            // Face customization
+            when (safe.face) {
+                CharacterFace.FIERCE -> {
+                    drawLine(hair, Offset(cx - eyeDx - 7f, eyeY - 12f), Offset(cx - eyeDx + 6f, eyeY - 6f), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawLine(hair, Offset(cx + eyeDx + 7f, eyeY - 12f), Offset(cx + eyeDx - 6f, eyeY - 6f), strokeWidth = 4f, cap = StrokeCap.Round)
+                    drawLine(Color(0xFF4A2E22), Offset(cx - headR * 0.2f, headCenter.y + headR * 0.44f), Offset(cx + headR * 0.2f, headCenter.y + headR * 0.40f), strokeWidth = 3f, cap = StrokeCap.Round)
+                }
+                CharacterFace.BEARD -> {
+                    val beard = Path().apply {
+                        moveTo(cx - headR * 0.72f, headCenter.y + headR * 0.26f)
+                        lineTo(cx + headR * 0.72f, headCenter.y + headR * 0.26f)
+                        lineTo(cx, headCenter.y + headR * 1.24f)
+                        close()
+                    }
+                    drawPath(beard, color = hair)
+                }
+                CharacterFace.SHADES -> {
+                    val lensR = headR * 0.25f
+                    drawCircle(Color(0xDD141821), radius = lensR, center = Offset(cx - eyeDx, eyeY))
+                    drawCircle(Color(0xDD141821), radius = lensR, center = Offset(cx + eyeDx, eyeY))
+                    drawCircle(BurnishedGold, radius = lensR, center = Offset(cx - eyeDx, eyeY), style = Stroke(width = 2.5f))
+                    drawCircle(BurnishedGold, radius = lensR, center = Offset(cx + eyeDx, eyeY), style = Stroke(width = 2.5f))
+                    drawLine(BurnishedGold, Offset(cx - eyeDx + lensR, eyeY), Offset(cx + eyeDx - lensR, eyeY), strokeWidth = 2.5f)
+                }
+                CharacterFace.SMILE -> {
+                    drawArc(
+                        color = Color(0xFF4A2E22).copy(alpha = 0.72f),
+                        startAngle = 20f,
+                        sweepAngle = 140f,
+                        useCenter = false,
+                        topLeft = Offset(cx - headR * 0.25f, headCenter.y + headR * 0.22f),
+                        size = Size(headR * 0.50f, headR * 0.28f),
+                        style = Stroke(width = 3f, cap = StrokeCap.Round),
+                    )
+                }
+            }
 
-            // Accessory
+            // Accessories
             when (safe.accessory) {
                 CharacterAccessory.CROWN -> {
                     val crownBaseY = headCenter.y - headR * 0.85f
@@ -762,7 +920,6 @@ fun CharacterPreviewBadge(
                     }
                     drawPath(crownPath, color = BurnishedGold)
                 }
-
                 CharacterAccessory.HAT -> {
                     val brimY = headCenter.y - headR * 0.76f
                     drawRoundRect(
@@ -784,7 +941,6 @@ fun CharacterPreviewBadge(
                         size = Size(headR * 1.40f, headR * 0.16f),
                     )
                 }
-
                 CharacterAccessory.CAP -> {
                     drawArc(
                         color = outfit,
@@ -801,39 +957,42 @@ fun CharacterPreviewBadge(
                         cornerRadius = CornerRadius(10f, 10f),
                     )
                 }
-
-                CharacterAccessory.GLASSES -> {
-                    val lensR = headR * 0.26f
-                    drawCircle(
-                        color = Color(0xAA1F2937),
-                        radius = lensR,
-                        center = Offset(cx - eyeDx, eyeY),
-                    )
-                    drawCircle(
-                        color = Color(0xAA1F2937),
-                        radius = lensR,
-                        center = Offset(cx + eyeDx, eyeY),
-                    )
-                    drawCircle(
+                CharacterAccessory.HELMET -> {
+                    drawRoundRect(
                         color = BurnishedGold,
-                        radius = lensR,
-                        center = Offset(cx - eyeDx, eyeY),
-                        style = Stroke(width = 3f),
+                        topLeft = Offset(cx - headR * 0.18f, headCenter.y - headR * 1.26f),
+                        size = Size(headR * 0.36f, headR * 0.45f),
+                        cornerRadius = CornerRadius(8f, 8f),
                     )
-                    drawCircle(
+                    val plume = Path().apply {
+                        moveTo(cx, headCenter.y - headR * 1.26f)
+                        lineTo(cx + headR * 0.52f, headCenter.y - headR * 1.72f)
+                        lineTo(cx + headR * 0.76f, headCenter.y - headR * 1.18f)
+                        close()
+                    }
+                    drawPath(plume, color = Color(0xFFE53945))
+                }
+                CharacterAccessory.HEADPHONES -> {
+                    drawArc(
                         color = BurnishedGold,
-                        radius = lensR,
-                        center = Offset(cx + eyeDx, eyeY),
-                        style = Stroke(width = 3f),
+                        startAngle = 180f,
+                        sweepAngle = 180f,
+                        useCenter = false,
+                        topLeft = Offset(headCenter.x - headR * 1.14f, headCenter.y - headR * 1.14f),
+                        size = Size(headR * 2.28f, headR * 2.1f),
+                        style = Stroke(width = 7f, cap = StrokeCap.Round),
                     )
-                    drawLine(
-                        color = BurnishedGold,
-                        start = Offset(cx - eyeDx + lensR, eyeY),
-                        end = Offset(cx + eyeDx - lensR, eyeY),
-                        strokeWidth = 3f,
+                    drawRoundRect(color = outfit, topLeft = Offset(headCenter.x - headR * 1.28f, eyeY - headR * 0.28f), size = Size(headR * 0.32f, headR * 0.58f), cornerRadius = CornerRadius(10f, 10f))
+                    drawRoundRect(color = outfit, topLeft = Offset(headCenter.x + headR * 0.96f, eyeY - headR * 0.28f), size = Size(headR * 0.32f, headR * 0.58f), cornerRadius = CornerRadius(10f, 10f))
+                }
+                CharacterAccessory.HALO -> {
+                    drawOval(
+                        color = ChampagneGold,
+                        topLeft = Offset(cx - headR * 0.78f, headCenter.y - headR * 1.62f + bob * 0.6f),
+                        size = Size(headR * 1.56f, headR * 0.36f),
+                        style = Stroke(width = 5f),
                     )
                 }
-
                 CharacterAccessory.NONE -> Unit
             }
         }

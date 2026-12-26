@@ -167,6 +167,7 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
     }
 
     var gameState by remember { mutableStateOf(newOfflineState()) }
+    var selectedRollIndex by remember { mutableIntStateOf(0) }
     var isDiceAnimating by remember { mutableStateOf(false) }
     var isPawnAnimating by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
@@ -177,16 +178,32 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
     val renderer = remember(soundAndHaptics) { LudoRenderer(soundAndHaptics) }
     val glView = remember(context, renderer) { LudoGLSurfaceView(context, renderer) }
 
+    fun syncOfflineRollIdx(state: LudoGameState) {
+        if (state.pendingRolls.isEmpty()) {
+            selectedRollIndex = 0
+            return
+        }
+        val cur = selectedRollIndex.coerceIn(0, state.pendingRolls.lastIndex)
+        if (LudoGameEngine.legalMovesForValue(state, state.currentTurn, state.pendingRolls[cur]).isNotEmpty()) {
+            selectedRollIndex = cur
+        } else {
+            selectedRollIndex = LudoGameEngine.usableRollIndices(state, state.currentTurn).firstOrNull() ?: cur
+        }
+    }
+
     fun canActNow(state: LudoGameState): Boolean =
         !isDiceAnimating &&
             !isPawnAnimating &&
             state.turnPhase != TurnPhase.FINISHED &&
             state.seatTypes[state.currentTurn] == SeatType.HUMAN
 
+    fun canRollOffline(state: LudoGameState): Boolean =
+        canActNow(state) && (state.hasBonusRoll || (state.pendingRolls.isEmpty() && state.turnPhase == TurnPhase.ROLL))
+
     fun triggerRoll(forceFromBot: Boolean = false) {
         val state = gameState
-        if (state.turnPhase != TurnPhase.ROLL || isDiceAnimating || isPawnAnimating) return
-        if (!forceFromBot && !canActNow(state)) return
+        if (state.turnPhase == TurnPhase.FINISHED || isDiceAnimating || isPawnAnimating) return
+        if (!forceFromBot && !canRollOffline(state)) return
         val next = LudoGameEngine.applyRoll(
             state = state,
             diceValue = Random.nextInt(1, 7),
@@ -194,16 +211,18 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
         )
         isDiceAnimating = true
         gameState = next
+        syncOfflineRollIdx(next)
         if (next.eventMessage.isNotBlank()) bannerMessage = next.eventMessage
     }
 
-    fun triggerMove(pawnIndex: Int, forceFromBot: Boolean = false) {
+    fun triggerMove(pawnIndex: Int, rollIdx: Int = selectedRollIndex, forceFromBot: Boolean = false) {
         val state = gameState
-        if (state.turnPhase != TurnPhase.MOVE || isDiceAnimating || isPawnAnimating) return
+        if (state.turnPhase == TurnPhase.FINISHED || isDiceAnimating || isPawnAnimating) return
         if (!forceFromBot && !canActNow(state)) return
-        val outcome = LudoGameEngine.applyMove(state, pawnIndex) ?: return
+        val outcome = LudoGameEngine.applyMove(state, pawnIndex, rollIdx) ?: return
         isPawnAnimating = true
         gameState = outcome.nextState
+        syncOfflineRollIdx(outcome.nextState)
         if (outcome.nextState.eventMessage.isNotBlank()) bannerMessage = outcome.nextState.eventMessage
     }
 
@@ -211,23 +230,23 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
         val state = gameState
         if (isDiceAnimating || isPawnAnimating || state.turnPhase == TurnPhase.FINISHED) return@LaunchedEffect
         if (state.seatTypes[state.currentTurn] == SeatType.BOT) {
-            delay(520L)
+            delay(500L)
             val live = gameState
             if (isDiceAnimating || isPawnAnimating || live.seatTypes[live.currentTurn] != SeatType.BOT) return@LaunchedEffect
-            when (live.turnPhase) {
-                TurnPhase.ROLL -> triggerRoll(forceFromBot = true)
-                TurnPhase.MOVE -> {
-                    val choice = LudoGameEngine.chooseBotMove(live)
-                    if (choice >= 0) triggerMove(choice, forceFromBot = true)
+            when {
+                live.hasBonusRoll && live.pendingRolls.size < LudoGameEngine.MAX_BANKED_ROLLS -> triggerRoll(forceFromBot = true)
+                live.pendingRolls.isNotEmpty() || live.turnPhase == TurnPhase.MOVE -> {
+                    val action = LudoGameEngine.chooseBotAction(live)
+                    if (action != null) triggerMove(action.second, rollIdx = action.first, forceFromBot = true)
                 }
-                TurnPhase.FINISHED -> Unit
+                else -> triggerRoll(forceFromBot = true)
             }
-        } else if (state.turnPhase == TurnPhase.MOVE) {
+        } else if (!state.hasBonusRoll && state.pendingRolls.size <= 1 && state.turnPhase == TurnPhase.MOVE) {
             val legal = LudoGameEngine.legalMoves(state)
             if (legal.size == 1) {
                 delay(260L)
-                if (gameState.rollSeq == state.rollSeq && gameState.turnPhase == TurnPhase.MOVE && canActNow(gameState)) {
-                    triggerMove(legal.first())
+                if (gameState.rollSeq == state.rollSeq && !gameState.hasBonusRoll && canActNow(gameState)) {
+                    triggerMove(legal.first(), selectedRollIndex)
                 }
             }
         }
@@ -267,10 +286,16 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
     }
 
     val canAct = canActNow(gameState)
-    val legalMoves = if (canAct) LudoGameEngine.legalMoves(gameState).toSet() else emptySet()
+    val canRollNow = canRollOffline(gameState)
+    val activeDie = gameState.pendingRolls.getOrNull(selectedRollIndex.coerceIn(0, (gameState.pendingRolls.size - 1).coerceAtLeast(0)))
+        ?: gameState.lastDiceValue
+    val legalMoves = if (canAct && (gameState.pendingRolls.isNotEmpty() || gameState.turnPhase == TurnPhase.MOVE)) {
+        LudoGameEngine.legalMovesForValue(gameState, gameState.currentTurn, activeDie).toSet()
+    } else {
+        emptySet()
+    }
 
-    LaunchedEffect(gameState, legalMoves, canAct) {
-        val canRollNow = canAct && gameState.turnPhase == TurnPhase.ROLL
+    LaunchedEffect(gameState, legalMoves, canRollNow) {
         glView.queueEvent {
             renderer.updateGameState(
                 state = gameState,
@@ -293,14 +318,17 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
             roomCode = null,
             localSeat = 0,
             canAct = canAct,
+            canRollNow = canRollNow,
+            selectedRollIndex = selectedRollIndex,
             legalMovesCount = legalMoves.size,
             isDiceAnimating = isDiceAnimating,
             isPawnAnimating = isPawnAnimating,
             isMuted = isMuted,
             bannerMessage = bannerMessage,
+            onSelectRollIndex = { idx -> selectedRollIndex = idx },
             onRollDice = { triggerRoll() },
             onQuickMove = {
-                if (legalMoves.size == 1) triggerMove(legalMoves.first())
+                if (legalMoves.size == 1) triggerMove(legalMoves.first(), selectedRollIndex)
             },
             onResetCamera = { cameraResetTick += 1 },
             onToggleMute = { isMuted = !isMuted },
@@ -309,6 +337,7 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
                 scope.launch {
                     isDiceAnimating = false
                     isPawnAnimating = false
+                    selectedRollIndex = 0
                     gameState = newOfflineState()
                     cameraResetTick += 1
                     bannerMessage = "Tap Roll Die or tap the 3D die!"
@@ -351,6 +380,8 @@ private fun AuthenticatedLudoHost(
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val openLobbiesState by viewModel.openLobbies.collectAsStateWithLifecycle()
     val preferredCount by viewModel.preferredPlayerCount.collectAsStateWithLifecycle()
+    val selectedRules by viewModel.selectedRules.collectAsStateWithLifecycle()
+    val selectedRollIndex by viewModel.selectedRollIndex.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
@@ -408,10 +439,10 @@ private fun AuthenticatedLudoHost(
 
     val isMenuPreview = screen !is AppScreen.Game
     val canAct = viewModel.canCurrentUserAct()
+    val canRollNow = viewModel.canRollNow()
     val legalMoves = viewModel.currentLegalMoves()
 
-    LaunchedEffect(gameState, legalMoves, canAct, isMenuPreview) {
-        val canRollNow = canAct && gameState.turnPhase == TurnPhase.ROLL
+    LaunchedEffect(gameState, legalMoves, canRollNow, isMenuPreview) {
         glView.queueEvent {
             renderer.updateGameState(
                 state = gameState,
@@ -440,9 +471,11 @@ private fun AuthenticatedLudoHost(
                     profileState = profileState,
                     openLobbiesState = openLobbiesState,
                     preferredPlayerCount = preferredCount,
+                    selectedRules = selectedRules,
                     isBusy = isBusy,
                     errorMessage = errorMessage,
                     onSelectPlayerCount = viewModel::setPreferredPlayerCount,
+                    onSetRules = viewModel::setRules,
                     onQuickMatch = viewModel::startQuickMatch,
                     onCreatePrivateRoom = viewModel::createPrivateRoom,
                     onJoinByCode = viewModel::joinRoomByCode,
@@ -470,11 +503,14 @@ private fun AuthenticatedLudoHost(
                     roomCode = activeMatch?.roomCode,
                     localSeat = viewModel.localOnlineSeat(),
                     canAct = canAct,
+                    canRollNow = canRollNow,
+                    selectedRollIndex = selectedRollIndex,
                     legalMovesCount = legalMoves.size,
                     isDiceAnimating = isDiceAnimating,
                     isPawnAnimating = isPawnAnimating,
                     isMuted = isMuted,
                     bannerMessage = bannerMessage,
+                    onSelectRollIndex = viewModel::selectRollIndex,
                     onRollDice = { viewModel.rollDice() },
                     onQuickMove = viewModel::moveSingleLegalPawnIfAvailable,
                     onResetCamera = viewModel::requestCameraReset,

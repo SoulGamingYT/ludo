@@ -562,6 +562,9 @@ class LudoRenderer(
         val tableY = -0.68f
         val seatTypes = gameState.seatTypes
         val seatLooks = gameState.seatLooks
+        val orbGlowRgba = floatArrayOf(0.45f, 0.90f, 1.0f, 1f)
+        val capeDarkRgba = floatArrayOf(0.16f, 0.14f, 0.22f, 1f)
+        val plumeRgba = floatArrayOf(0.95f, 0.24f, 0.30f, 1f)
 
         for (seat in 0 until 4) {
             if (seatTypes.getOrNull(seat) == SeatType.EMPTY) continue
@@ -575,19 +578,27 @@ class LudoRenderer(
             val celeb = seatCelebrateTimer[seat]
             val isCelebrating = celeb > 0f
 
+            val styleScale = when (look.style) {
+                CharacterStyle.TITAN -> 1.54f
+                CharacterStyle.ROGUE -> 1.32f
+                CharacterStyle.MONARCH -> 1.40f
+                else -> 1.38f
+            }
+
             // Subtle idle breath, active-turn forward lean, and celebration bounce
             val breath = sin(elapsedSec * 2.4f + seat * 1.55f) * 0.045f
             val hop = if (isCelebrating) kotlin.math.abs(sin(elapsedSec * 12f)) * 0.34f else 0f
             val leanDeg = when {
                 isCelebrating -> sin(elapsedSec * 12f) * 5f
                 isTurn -> 8f + sin(elapsedSec * 4.5f) * 2.5f
+                look.style == CharacterStyle.ROGUE -> 5f + sin(elapsedSec * 2.0f + seat) * 2f
                 else -> sin(elapsedSec * 1.6f + seat) * 1.5f
             }
 
             Matrix.setIdentityM(charBaseMatrix, 0)
             Matrix.translateM(charBaseMatrix, 0, px, tableY, pz)
             Matrix.rotateM(charBaseMatrix, 0, yawDeg, 0f, 1f, 0f)
-            Matrix.scaleM(charBaseMatrix, 0, 1.38f, 1.38f, 1.38f)
+            Matrix.scaleM(charBaseMatrix, 0, styleScale, styleScale, styleScale)
 
             // 1. Carved walnut stool + seat-colored velvet cushion (stays planted on table)
             drawCharPart(charMeshes.stoolSeat, 0f, 0.62f, 0f, seatDarkWoodTint, 0.24f, 18f)
@@ -598,7 +609,7 @@ class LudoRenderer(
             drawCharPart(charMeshes.stoolLeg, -legOffset, 0.28f, legOffset, seatDarkWoodTint, 0.22f, 14f)
             drawCharPart(charMeshes.stoolLeg, legOffset, 0.28f, legOffset, seatDarkWoodTint, 0.22f, 14f)
 
-            // 2. Legs resting forward toward the board (thighs seated on cushion, shins dropping to feet)
+            // 2. Legs resting forward toward the board
             drawCharPart(charMeshes.legThigh, -0.22f, 0.94f + hop * 0.2f, 0.38f, outfit, 0.28f, 18f)
             drawCharPart(charMeshes.legThigh, 0.22f, 0.94f + hop * 0.2f, 0.38f, outfit, 0.28f, 18f)
             drawCharPart(charMeshes.legShin, -0.22f, 0.56f + hop * 0.2f, 0.66f, outfit, 0.28f, 18f)
@@ -611,17 +622,47 @@ class LudoRenderer(
             Matrix.translateM(charBaseMatrix, 0, 0f, hipY, 0f)
             Matrix.rotateM(charBaseMatrix, 0, leanDeg, 1f, 0f, 0f)
 
-            val torsoMesh = if (look.style == CharacterStyle.SAGE) charMeshes.torsoRobe else charMeshes.torsoClassic
+            val torsoMesh = when (look.style) {
+                CharacterStyle.SAGE, CharacterStyle.MONARCH -> charMeshes.torsoRobe
+                CharacterStyle.TITAN -> charMeshes.torsoTitan
+                else -> charMeshes.torsoClassic
+            }
             drawCharPart(torsoMesh, 0f, 0f, 0f, outfit, 0.38f, 24f)
 
-            if (look.style == CharacterStyle.KNIGHT || look.style == CharacterStyle.SAGE) {
-                val mantleCol = if (look.style == CharacterStyle.KNIGHT) goldRgb else seatTint
-                drawCharPart(charMeshes.shoulderMantle, 0f, 0.02f, 0f, mantleCol, 0.78f, 44f)
+            // Archetype silhouette extras
+            when (look.style) {
+                CharacterStyle.KNIGHT -> {
+                    drawCharPart(charMeshes.shoulderMantle, 0f, 0.02f, 0f, goldRgb, 0.86f, 52f)
+                    drawCharPart(charMeshes.pauldron, -0.68f, 1.08f, 0f, goldRgb, 0.90f, 60f)
+                    drawCharPart(charMeshes.pauldron, 0.68f, 1.08f, 0f, goldRgb, 0.90f, 60f)
+                    drawCharPart(charMeshes.cape, 0f, 0.56f, -0.56f, seatTint, 0.28f, 16f, rotX = 12f)
+                }
+                CharacterStyle.SAGE -> {
+                    drawCharPart(charMeshes.shoulderMantle, 0f, 0.04f, 0f, seatTint, 0.42f, 28f)
+                    drawCharPart(charMeshes.belt, 0f, 0.52f, 0f, goldRgb, 0.88f, 56f)
+                }
+                CharacterStyle.MONARCH -> {
+                    drawCharPart(charMeshes.royalRuff, 0f, 1.24f, 0f, goldRgb, 0.94f, 64f)
+                    drawCharPart(charMeshes.belt, 0f, 0.56f, 0f, goldRgb, 0.94f, 64f)
+                    drawCharPart(charMeshes.cape, 0f, 0.58f, -0.58f, capeDarkRgba, 0.30f, 18f, rotX = 14f)
+                }
+                CharacterStyle.ROGUE -> {
+                    drawCharPart(charMeshes.scarfCollar, 0f, 1.22f, 0f, seatTint, 0.34f, 20f)
+                    drawCharPart(charMeshes.scarfTail, -0.18f, 0.82f, -0.58f, seatTint, 0.34f, 20f, rotX = 24f)
+                    drawCharPart(charMeshes.scarfTail, 0.22f, 0.72f, -0.62f, capeDarkRgba, 0.30f, 18f, rotX = 28f)
+                }
+                CharacterStyle.TITAN -> {
+                    drawCharPart(charMeshes.pauldron, -0.82f, 1.12f, 0f, seatDarkWoodTint, 0.45f, 28f, scale = 1.28f)
+                    drawCharPart(charMeshes.pauldron, 0.82f, 1.12f, 0f, seatDarkWoodTint, 0.45f, 28f, scale = 1.28f)
+                    drawCharPart(charMeshes.belt, 0f, 0.46f, 0f, goldRgb, 0.94f, 64f, scale = 1.16f)
+                }
+                CharacterStyle.CLASSIC -> Unit
             }
-            // Chest crest emblem for instant silhouette readability
-            drawCharPart(charMeshes.chestBadge, 0f, 0.78f, 0.56f, goldRgb, 0.92f, 64f, rotX = -6f)
+            drawCharPart(charMeshes.chestBadge, 0f, 0.78f, if (look.style == CharacterStyle.TITAN) 0.72f else 0.56f, goldRgb, 0.92f, 64f, rotX = -6f)
 
-            // 4. Arms & hands (wave during active turn or cheer when celebrating)
+            // 4. Arms, hands & signature archetype props (shield / glowing staff / scepter!)
+            val shoulderX = if (look.style == CharacterStyle.TITAN) 0.82f else 0.68f
+            val handScale = if (look.style == CharacterStyle.TITAN) 1.32f else 1f
             val leftSwing = when {
                 isCelebrating -> -132f + sin(elapsedSec * 15f) * 22f
                 isTurn -> -56f + sin(elapsedSec * 5.2f) * 16f
@@ -632,19 +673,82 @@ class LudoRenderer(
                 isTurn -> -78f - sin(elapsedSec * 6.0f) * 24f
                 else -> -28f - sin(elapsedSec * 2.1f + seat) * 6f
             }
-            drawCharArm(side = -1f, swingDeg = leftSwing, sleeveColor = outfit, handColor = skin)
-            drawCharArm(side = 1f, swingDeg = rightSwing, sleeveColor = outfit, handColor = skin)
+            drawCharArm(side = -1f, shoulderX = shoulderX, swingDeg = leftSwing, sleeveColor = outfit, handColor = skin, handScale = handScale)
+            drawCharArm(side = 1f, shoulderX = shoulderX, swingDeg = rightSwing, sleeveColor = outfit, handColor = skin, handScale = handScale)
 
-            // 5. Neck, head, expressive eyes & hair
+            when (look.style) {
+                CharacterStyle.KNIGHT -> {
+                    // Hexagonal heraldic shield beside left forearm
+                    drawCharPart(charMeshes.shield, -0.96f, 0.86f, 0.48f, goldRgb, 0.92f, 64f, rotX = 76f)
+                }
+                CharacterStyle.SAGE -> {
+                    // Glowing arcane orb staff in right side
+                    drawCharPart(charMeshes.staffPole, 0.92f, 1.05f, 0.40f, seatDarkWoodTint, 0.30f, 18f)
+                    val orbPulse = 1f + sin(elapsedSec * 5f + seat) * 0.14f
+                    drawCharPart(charMeshes.staffOrb, 0.92f, 2.22f, 0.40f, orbGlowRgba, 1.0f, 80f, scale = orbPulse)
+                }
+                CharacterStyle.MONARCH -> {
+                    // Regal golden scepter
+                    drawCharPart(charMeshes.staffPole, 0.88f, 0.98f, 0.38f, goldRgb, 0.96f, 72f, scale = 0.78f)
+                    drawCharPart(charMeshes.staffOrb, 0.88f, 1.88f, 0.38f, seatTint, 0.98f, 78f, scale = 0.82f)
+                }
+                else -> Unit
+            }
+
+            // 5. Neck, head, expressive face/beard & distinct hair style
             drawCharPart(charMeshes.neck, 0f, 1.28f, 0f, skin, 0.25f, 16f)
             val headY = 1.76f
             drawCharPart(charMeshes.head, 0f, headY, 0f, skin, 0.28f, 20f)
-            // Eyes facing +Z (inward toward the Ludo table)
             drawCharPart(charMeshes.eye, -0.19f, headY + 0.05f, 0.49f, eyeDarkRgba, 0.8f, 52f)
             drawCharPart(charMeshes.eye, 0.19f, headY + 0.05f, 0.49f, eyeDarkRgba, 0.8f, 52f)
             drawCharPart(charMeshes.eyeShine, -0.165f, headY + 0.08f, 0.55f, whiteRgb, 0.9f, 64f)
             drawCharPart(charMeshes.eyeShine, 0.215f, headY + 0.08f, 0.55f, whiteRgb, 0.9f, 64f)
-            drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+
+            // Face customization
+            when (look.face) {
+                CharacterFace.FIERCE -> {
+                    drawCharPart(charMeshes.brow, -0.19f, headY + 0.19f, 0.51f, hair, 0.3f, 18f, rotZ = -18f)
+                    drawCharPart(charMeshes.brow, 0.19f, headY + 0.19f, 0.51f, hair, 0.3f, 18f, rotZ = 18f)
+                }
+                CharacterFace.BEARD -> {
+                    drawCharPart(charMeshes.beard, 0f, headY - 0.16f, 0.34f, hair, 0.28f, 18f, rotX = 166f)
+                }
+                CharacterFace.SHADES -> {
+                    drawCharPart(charMeshes.glassesLens, -0.20f, headY + 0.05f, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
+                    drawCharPart(charMeshes.glassesLens, 0.20f, headY + 0.05f, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
+                    drawCharPart(charMeshes.glassesBridge, 0f, headY + 0.05f, 0.55f, goldRgb, 0.95f, 68f)
+                }
+                CharacterFace.SMILE -> Unit
+            }
+
+            // Hair style
+            when (look.hairStyle) {
+                CharacterHairStyle.SHORT -> {
+                    drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+                }
+                CharacterHairStyle.SPIKY -> {
+                    drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+                    drawCharPart(charMeshes.hairSpike, 0f, headY + 0.42f, 0.12f, hair, 0.30f, 20f, rotX = 18f)
+                    drawCharPart(charMeshes.hairSpike, -0.28f, headY + 0.34f, 0.02f, hair, 0.30f, 20f, rotZ = 34f)
+                    drawCharPart(charMeshes.hairSpike, 0.28f, headY + 0.34f, 0.02f, hair, 0.30f, 20f, rotZ = -34f)
+                    drawCharPart(charMeshes.hairSpike, -0.18f, headY + 0.36f, -0.26f, hair, 0.30f, 20f, rotX = -28f)
+                    drawCharPart(charMeshes.hairSpike, 0.18f, headY + 0.36f, -0.26f, hair, 0.30f, 20f, rotX = -28f)
+                }
+                CharacterHairStyle.PONYTAIL -> {
+                    drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+                    drawCharPart(charMeshes.hairPonytail, 0f, headY + 0.06f, -0.66f, hair, 0.30f, 20f)
+                    drawCharPart(charMeshes.hairPonytail, 0f, headY - 0.18f, -0.78f, hair, 0.30f, 20f, scale = 0.72f)
+                }
+                CharacterHairStyle.LONG -> {
+                    drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+                    drawCharPart(charMeshes.hairSideCurtain, -0.50f, headY - 0.26f, -0.06f, hair, 0.30f, 20f)
+                    drawCharPart(charMeshes.hairSideCurtain, 0.50f, headY - 0.26f, -0.06f, hair, 0.30f, 20f)
+                }
+                CharacterHairStyle.MOHAWK -> {
+                    drawCharPart(charMeshes.hairMohawkFin, 0f, headY + 0.48f, -0.04f, hair, 0.30f, 20f)
+                }
+                CharacterHairStyle.BALD -> Unit
+            }
 
             // 6. Accessory
             when (look.accessory) {
@@ -653,42 +757,49 @@ class LudoRenderer(
                     drawCharPart(charMeshes.crownBand, 0f, cy, 0f, goldRgb, 0.98f, 74f)
                     for (k in 0 until 5) {
                         val ang = (k.toFloat() / 5f * 2f * PI.toFloat())
-                        drawCharPart(
-                            charMeshes.crownSpike,
-                            cos(ang) * 0.38f,
-                            cy + 0.08f,
-                            sin(ang) * 0.38f,
-                            goldRgb,
-                            0.98f,
-                            74f,
-                        )
+                        drawCharPart(charMeshes.crownSpike, cos(ang) * 0.38f, cy + 0.08f, sin(ang) * 0.38f, goldRgb, 0.98f, 74f)
                     }
                 }
                 CharacterAccessory.HAT -> {
                     val hy = headY + 0.44f
                     drawCharPart(charMeshes.wizardBrim, 0f, hy, 0f, hatDarkRgba, 0.28f, 18f)
                     drawCharPart(charMeshes.wizardBand, 0f, hy + 0.09f, 0f, goldRgb, 0.92f, 60f)
-                    drawCharPart(charMeshes.wizardCone, 0f, hy + 0.04f, -0.02f, hatDarkRgba, 0.30f, 18f)
+                    drawCharPart(charMeshes.wizardCone, 0f, hy + 0.04f, -0.04f, hatDarkRgba, 0.30f, 18f, rotX = -8f)
                 }
                 CharacterAccessory.CAP -> {
                     val hy = headY + 0.08f
                     drawCharPart(charMeshes.capDome, 0f, hy, 0f, seatTint, 0.38f, 24f)
                     drawCharPart(charMeshes.capBrim, 0f, hy + 0.05f, 0.52f, seatTint, 0.38f, 24f, rotX = 8f)
                 }
-                CharacterAccessory.GLASSES -> {
-                    val gy = headY + 0.05f
-                    drawCharPart(charMeshes.glassesLens, -0.20f, gy, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
-                    drawCharPart(charMeshes.glassesLens, 0.20f, gy, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
-                    drawCharPart(charMeshes.glassesBridge, 0f, gy, 0.55f, goldRgb, 0.95f, 68f)
+                CharacterAccessory.HELMET -> {
+                    val hy = headY + 0.52f
+                    drawCharPart(charMeshes.helmetRidge, 0f, hy, -0.02f, goldRgb, 0.96f, 70f)
+                    drawCharPart(charMeshes.helmetPlume, 0f, hy + 0.08f, -0.18f, plumeRgba, 0.35f, 22f, rotX = -32f)
+                }
+                CharacterAccessory.HEADPHONES -> {
+                    drawCharPart(charMeshes.headphoneBand, 0f, headY + 0.30f, 0f, goldRgb, 0.88f, 54f, scale = 0.98f)
+                    drawCharPart(charMeshes.headphoneCup, -0.60f, headY + 0.04f, 0f, seatTint, 0.80f, 44f, rotZ = 90f)
+                    drawCharPart(charMeshes.headphoneCup, 0.60f, headY + 0.04f, 0f, seatTint, 0.80f, 44f, rotZ = 90f)
+                }
+                CharacterAccessory.HALO -> {
+                    val floatY = sin(elapsedSec * 3.8f + seat) * 0.06f
+                    drawCharPart(charMeshes.haloRing, 0f, headY + 0.84f + floatY, 0f, goldRgb, 1.0f, 84f)
                 }
                 CharacterAccessory.NONE -> Unit
             }
         }
     }
 
-    private fun drawCharArm(side: Float, swingDeg: Float, sleeveColor: FloatArray, handColor: FloatArray) {
+    private fun drawCharArm(
+        side: Float,
+        shoulderX: Float,
+        swingDeg: Float,
+        sleeveColor: FloatArray,
+        handColor: FloatArray,
+        handScale: Float = 1f,
+    ) {
         Matrix.setIdentityM(charLocalMatrix, 0)
-        Matrix.translateM(charLocalMatrix, 0, side * 0.68f, 1.04f, 0.04f)
+        Matrix.translateM(charLocalMatrix, 0, side * shoulderX, 1.04f, 0.04f)
         Matrix.rotateM(charLocalMatrix, 0, swingDeg, 1f, 0f, 0f)
         Matrix.rotateM(charLocalMatrix, 0, side * -12f, 0f, 0f, 1f)
         Matrix.translateM(charLocalMatrix, 0, 0f, -0.32f, 0f)
@@ -696,6 +807,7 @@ class LudoRenderer(
         drawLitColorMatrix(charMeshes.arm, sleeveColor, specular = 0.32f, shininess = 20f)
 
         Matrix.translateM(charLocalMatrix, 0, 0f, -0.40f, 0f)
+        if (handScale != 1f) Matrix.scaleM(charLocalMatrix, 0, handScale, handScale, handScale)
         Matrix.multiplyMM(modelMatrix, 0, charBaseMatrix, 0, charLocalMatrix, 0)
         drawLitColorMatrix(charMeshes.hand, handColor, specular = 0.25f, shininess = 18f)
     }
@@ -709,12 +821,14 @@ class LudoRenderer(
         specular: Float,
         shininess: Float,
         rotX: Float = 0f,
+        rotZ: Float = 0f,
+        scale: Float = 1f,
     ) {
         Matrix.setIdentityM(charLocalMatrix, 0)
         Matrix.translateM(charLocalMatrix, 0, x, y, z)
-        if (rotX != 0f) {
-            Matrix.rotateM(charLocalMatrix, 0, rotX, 1f, 0f, 0f)
-        }
+        if (rotX != 0f) Matrix.rotateM(charLocalMatrix, 0, rotX, 1f, 0f, 0f)
+        if (rotZ != 0f) Matrix.rotateM(charLocalMatrix, 0, rotZ, 0f, 0f, 1f)
+        if (scale != 1f) Matrix.scaleM(charLocalMatrix, 0, scale, scale, scale)
         Matrix.multiplyMM(modelMatrix, 0, charBaseMatrix, 0, charLocalMatrix, 0)
         drawLitColorMatrix(mesh, color, specular = specular, shininess = shininess)
     }
@@ -853,10 +967,27 @@ class LudoRenderer(
             list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, toStep))
             return list
         }
-        val start = fromStep.coerceAtLeast(0)
-        val end = toStep.coerceAtMost(LudoBoardGeometry.STEP_FINISHED)
+
+        // Handle outer-ring wrap-around cleanly (when looping without a kill in Classic mode!)
+        val fromOuter = LudoBoardGeometry.toOuterStep(fromStep)
+        val toOuter = LudoBoardGeometry.toOuterStep(toStep)
+        if (fromOuter >= 0 && toOuter >= 0 && toOuter < fromOuter) {
+            var cur = fromOuter
+            var guard = 0
+            list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, LudoBoardGeometry.fromOuterStep(cur)))
+            while (cur != toOuter && guard < 12) {
+                cur = (cur + 1) % LudoBoardGeometry.OUTER_TRACK_COUNT
+                list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, LudoBoardGeometry.fromOuterStep(cur)))
+                guard++
+            }
+            return list
+        }
+
+        val start = if (fromStep == LudoBoardGeometry.STEP_OUTER_51) 51 else fromStep.coerceAtLeast(0)
+        val end = if (toStep == LudoBoardGeometry.STEP_OUTER_51) 51 else toStep.coerceAtMost(LudoBoardGeometry.STEP_FINISHED)
         for (s in start..end) {
-            list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, s))
+            val mapped = if (toStep == LudoBoardGeometry.STEP_OUTER_51 && s == 51) LudoBoardGeometry.STEP_OUTER_51 else s
+            list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, mapped))
         }
         if (list.size < 2) {
             list.add(LudoBoardGeometry.pawnWorldPosition(seat, pawnIndex, toStep))
@@ -874,7 +1005,7 @@ class LudoRenderer(
             val step = gameState.pawns[i]
             if (step == LudoBoardGeometry.STEP_YARD || step == LudoBoardGeometry.STEP_FINISHED) continue
             if (pawnVisuals[i].activeAnim != null) continue
-            val key = if (step < LudoBoardGeometry.STEP_HOME_STRETCH_START) {
+            val key = if (step == LudoBoardGeometry.STEP_OUTER_51 || step < LudoBoardGeometry.STEP_HOME_STRETCH_START) {
                 LudoBoardGeometry.toGlobalTrackIndex(seat, step)
             } else {
                 1000 + seat * 10 + step

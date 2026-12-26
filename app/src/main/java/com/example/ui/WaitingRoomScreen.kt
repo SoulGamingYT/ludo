@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.LudoMatch
+import com.example.game3d.GameRules
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.GlassBorder
@@ -60,6 +63,7 @@ import com.example.ui.theme.WalnutSurfaceElevated
 import com.example.ui.theme.ludoSeatColor
 import com.example.ui.theme.ludoSeatName
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WaitingRoomScreen(
     match: LudoMatch?,
@@ -171,7 +175,31 @@ fun WaitingRoomScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val roomRules = GameRules.decode(match?.rules)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        roomRules.summaryBadges().forEach { badge ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BurnishedGold.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                            ) {
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChampagneGold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // Live Seats Grid
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
