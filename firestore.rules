@@ -36,9 +36,16 @@ service cloud.firestore {
              (!('title' in data) || (data.title is string && data.title.size() <= 32)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 80)) &&
              (!('characterLook' in data) || (data.characterLook is string && data.characterLook.size() <= 64)) &&
+             (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 32)) &&
+             (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 32)) &&
+             (!('customAvatarData' in data) || (data.customAvatarData is string && data.customAvatarData.size() <= 32000)) &&
              (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 100000000)) &&
              (!('totalCoinsEarned' in data) || (data.totalCoinsEarned is int && data.totalCoinsEarned >= 0 && data.totalCoinsEarned <= 1000000000)) &&
              (!('lastDailyClaimDay' in data) || (data.lastDailyClaimDay is int && data.lastDailyClaimDay >= 0)) &&
+             (!('weeklyRewardWeekId' in data) || (data.weeklyRewardWeekId is int && data.weeklyRewardWeekId >= 0)) &&
+             (!('weeklyClaimedDays' in data) || (data.weeklyClaimedDays is list && data.weeklyClaimedDays.size() <= 7)) &&
+             (!('loginStreakDays' in data) || (data.loginStreakDays is int && data.loginStreakDays >= 0 && data.loginStreakDays <= 10000)) &&
+             (!('claimedAchievements' in data) || (data.claimedAchievements is list && data.claimedAchievements.size() <= 50)) &&
              data.wins is int && data.wins >= 0 &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 &&
              data.captures is int && data.captures >= 0 &&
@@ -53,12 +60,16 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'userId', 'displayName', 'title', 'characterLook',
+               'avatarId', 'avatarFrame', 'customAvatarData',
                'coins', 'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
              ]) &&
              data.userId == uid &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
              (!('title' in data) || (data.title is string && data.title.size() <= 32)) &&
              (!('characterLook' in data) || (data.characterLook is string && data.characterLook.size() <= 64)) &&
+             (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 32)) &&
+             (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 32)) &&
+             (!('customAvatarData' in data) || (data.customAvatarData is string && data.customAvatarData.size() <= 32000)) &&
              data.coins is int && data.coins >= 0 && data.coins <= 100000000 &&
              data.wins is int && data.wins >= 0 &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 &&
@@ -70,7 +81,10 @@ service cloud.firestore {
     function isSafeOwnerCoinCreate(data) {
       return (!('coins' in data) || data.coins <= 5000) &&
              (!('totalCoinsEarned' in data) || data.totalCoinsEarned == 0) &&
-             (!('lastDailyClaimDay' in data) || data.lastDailyClaimDay == 0);
+             (!('lastDailyClaimDay' in data) || data.lastDailyClaimDay == 0) &&
+             (!('weeklyClaimedDays' in data) || data.weeklyClaimedDays.size() == 0) &&
+             (!('loginStreakDays' in data) || data.loginStreakDays == 0) &&
+             (!('claimedAchievements' in data) || data.claimedAchievements.size() == 0);
     }
 
     // Allows up to 210,000 coin increase per write so 4P x 50,000 staked prize pots + rewards succeed
@@ -79,7 +93,9 @@ service cloud.firestore {
              (!('totalCoinsEarned' in inc) || !('totalCoinsEarned' in ex) || inc.totalCoinsEarned >= ex.totalCoinsEarned) &&
              (!('lastDailyClaimDay' in inc) || !('lastDailyClaimDay' in ex) ||
               inc.lastDailyClaimDay == ex.lastDailyClaimDay ||
-              inc.lastDailyClaimDay > ex.lastDailyClaimDay);
+              inc.lastDailyClaimDay > ex.lastDailyClaimDay) &&
+             (!('claimedAchievements' in inc) || !('claimedAchievements' in ex) ||
+              inc.claimedAchievements.hasAll(ex.claimedAchievements));
     }
 
     function isValidEconomyConfig(data) {
@@ -256,7 +272,10 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'email', 'title', 'bio', 'characterLook',
+                         'avatarId', 'avatarFrame', 'customAvatarData',
                          'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
+                         'weeklyRewardWeekId', 'weeklyClaimedDays', 'loginStreakDays',
+                         'claimedAchievements',
                          'wins', 'gamesPlayed', 'captures', 'rating', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt <= request.time &&
@@ -274,7 +293,10 @@ service cloud.firestore {
                            isSafeOwnerCoinUpdate(incoming(), existing()) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'displayName', 'email', 'title', 'bio', 'characterLook',
+                             'avatarId', 'avatarFrame', 'customAvatarData',
                              'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
+                             'weeklyRewardWeekId', 'weeklyClaimedDays', 'loginStreakDays',
+                             'claimedAchievements',
                              'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
                            ])
                          ) ||

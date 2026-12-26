@@ -3,14 +3,18 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AchievementCatalog
 import com.example.data.AdminConfig
+import com.example.data.AvatarFrame
 import com.example.data.CoinRewardSummary
 import com.example.data.EconomyConfig
 import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
 import com.example.data.LudoRepository
+import com.example.data.PresetAvatar
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.WeeklyLoginCalendar
 import com.example.data.unwrapFirestoreError
 import com.example.game3d.CharacterLook
 import com.example.game3d.GameRules
@@ -111,6 +115,15 @@ class LudoViewModel(
     private val _characterLook = MutableStateFlow(CharacterLook.defaultForSeat(0))
     val characterLook: StateFlow<CharacterLook> = _characterLook.asStateFlow()
 
+    private val _avatarId = MutableStateFlow(PresetAvatar.INITIAL.id)
+    val avatarId: StateFlow<String> = _avatarId.asStateFlow()
+
+    private val _avatarFrame = MutableStateFlow(AvatarFrame.CLASSIC_GOLD.id)
+    val avatarFrame: StateFlow<String> = _avatarFrame.asStateFlow()
+
+    private val _customAvatarData = MutableStateFlow("")
+    val customAvatarData: StateFlow<String> = _customAvatarData.asStateFlow()
+
     private val _selectedEntryFee = MutableStateFlow(0L)
     val selectedEntryFee: StateFlow<Long> = _selectedEntryFee.asStateFlow()
 
@@ -122,6 +135,15 @@ class LudoViewModel(
 
     private val _isClaimingDaily = MutableStateFlow(false)
     val isClaimingDaily: StateFlow<Boolean> = _isClaimingDaily.asStateFlow()
+
+    private val _dailyRewardStatus = MutableStateFlow<String?>(null)
+    val dailyRewardStatus: StateFlow<String?> = _dailyRewardStatus.asStateFlow()
+
+    private val _claimingAchievementId = MutableStateFlow<String?>(null)
+    val claimingAchievementId: StateFlow<String?> = _claimingAchievementId.asStateFlow()
+
+    private val _achievementStatus = MutableStateFlow<String?>(null)
+    val achievementStatus: StateFlow<String?> = _achievementStatus.asStateFlow()
 
     val economyConfig: StateFlow<EconomyConfig> = repository.observeEconomyConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), EconomyConfig())
@@ -200,13 +222,16 @@ class LudoViewModel(
                 if (profile.characterLook.isNotBlank()) {
                     _characterLook.value = CharacterLook.decode(profile.characterLook, fallbackSeat = 0)
                 }
+                _avatarId.value = PresetAvatar.fromId(profile.avatarId).id
+                _avatarFrame.value = AvatarFrame.fromId(profile.avatarFrame).id
+                _customAvatarData.value = profile.customAvatarData
             }
         }
     }
 
     fun canClaimDailyBonus(): Boolean {
         val profile = (userProfile.value as? UiState.Success)?.data ?: return false
-        val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        val todayEpochDay = WeeklyLoginCalendar.calendarEpochDay()
         return todayEpochDay > profile.lastDailyClaimDay
     }
 
@@ -214,20 +239,51 @@ class LudoViewModel(
         if (_isClaimingDaily.value) return
         _isClaimingDaily.value = true
         _walletStatusMessage.value = null
+        _dailyRewardStatus.value = null
         viewModelScope.launch {
-            val bonus = economyConfig.value.dailyBonusCoins
-            val result = repository.claimDailyBonus(currentUserId, bonus)
+            val result = repository.claimDailyLoginReward(currentUserId)
             _isClaimingDaily.value = false
-            result.onSuccess {
-                _walletStatusMessage.value = "+$bonus Gold Coins claimed!"
+            result.onSuccess { (reward, _) ->
+                val dayName = WeeklyLoginCalendar.DAYS[WeeklyLoginCalendar.dayIndexMonToSun()].fullName
+                val msg = "+${formatCoins(reward)} Gold Coins claimed for $dayName!"
+                _walletStatusMessage.value = msg
+                _dailyRewardStatus.value = msg
+                _coinRewardTick.value += 1
             }.onFailure { err ->
-                _walletStatusMessage.value = err.message ?: "Already claimed today."
+                val msg = err.message ?: "Today's reward is already claimed."
+                _walletStatusMessage.value = msg
+                _dailyRewardStatus.value = msg
+            }
+        }
+    }
+
+    fun claimAchievement(achievementId: String) {
+        if (_claimingAchievementId.value != null) return
+        val def = AchievementCatalog.findById(achievementId) ?: return
+        _claimingAchievementId.value = achievementId
+        _achievementStatus.value = null
+        viewModelScope.launch {
+            val result = repository.claimAchievement(currentUserId, achievementId)
+            _claimingAchievementId.value = null
+            result.onSuccess {
+                _achievementStatus.value = "${def.title}: +${formatCoins(def.rewardCoins)} Gold Coins claimed!"
+                _coinRewardTick.value += 1
+            }.onFailure { err ->
+                _achievementStatus.value = err.message ?: "Could not claim reward."
             }
         }
     }
 
     fun clearWalletStatus() {
         _walletStatusMessage.value = null
+    }
+
+    fun clearDailyRewardStatus() {
+        _dailyRewardStatus.value = null
+    }
+
+    fun clearAchievementStatus() {
+        _achievementStatus.value = null
     }
 
     fun adminUpdateUser(targetUid: String, coins: Long, rating: Long, title: String, onDone: (Result<Unit>) -> Unit) {
@@ -256,12 +312,18 @@ class LudoViewModel(
         newTitle: String,
         newBio: String,
         newLook: CharacterLook,
+        newAvatarId: String = _avatarId.value,
+        newAvatarFrame: String = _avatarFrame.value,
+        newCustomAvatarData: String = _customAvatarData.value,
         onComplete: (Result<Unit>) -> Unit,
     ) {
         val cleanName = newDisplayName.trim().replace(Regex("\\s+"), " ").ifBlank { defaultDisplayName }.take(24)
         val cleanTitle = newTitle.trim().replace(Regex("\\s+"), " ").take(32)
         val cleanBio = newBio.trim().take(80)
         val safeLook = newLook.normalized()
+        val safeAvatarId = PresetAvatar.fromId(newAvatarId).id
+        val safeFrame = AvatarFrame.fromId(newAvatarFrame).id
+        val safeCustomData = if (newCustomAvatarData.length <= 32_000) newCustomAvatarData else ""
 
         viewModelScope.launch {
             val result = repository.updateUserProfile(
@@ -270,12 +332,18 @@ class LudoViewModel(
                 rawTitle = cleanTitle,
                 rawBio = cleanBio,
                 characterLook = safeLook,
+                avatarId = safeAvatarId,
+                avatarFrame = safeFrame,
+                customAvatarData = safeCustomData,
             )
             result.onSuccess {
                 _displayName.value = cleanName
                 _playerTitle.value = cleanTitle.ifBlank { "Royal Strategist" }
                 _playerBio.value = cleanBio
                 _characterLook.value = safeLook
+                _avatarId.value = safeAvatarId
+                _avatarFrame.value = safeFrame
+                _customAvatarData.value = safeCustomData
             }
             onComplete(result)
         }

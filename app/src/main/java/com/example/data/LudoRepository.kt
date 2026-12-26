@@ -79,6 +79,9 @@ class LudoRepository(
             val title = snap.getString("title")?.trim().orEmpty().take(32)
             val characterLook = snap.getString("characterLook")?.takeIf { it.isNotBlank() }?.take(64)
                 ?: CharacterLook.DEFAULT_ENCODED
+            val avatarId = snap.getString("avatarId")?.takeIf { it.isNotBlank() }?.take(32) ?: "initial"
+            val avatarFrame = snap.getString("avatarFrame")?.takeIf { it.isNotBlank() }?.take(32) ?: "classic_gold"
+            val customAvatarData = snap.getString("customAvatarData").orEmpty().take(32_000)
             val coins = (snap.getLong("coins") ?: 1000L).coerceIn(0L, 100_000_000L)
             val wins = (snap.getLong("wins") ?: 0L).coerceAtLeast(0L)
             val gamesPlayed = (snap.getLong("gamesPlayed") ?: 0L).coerceAtLeast(0L)
@@ -91,6 +94,9 @@ class LudoRepository(
                     "displayName" to displayName,
                     "title" to title,
                     "characterLook" to characterLook,
+                    "avatarId" to avatarId,
+                    "avatarFrame" to avatarFrame,
+                    "customAvatarData" to customAvatarData,
                     "coins" to coins,
                     "wins" to wins,
                     "gamesPlayed" to gamesPlayed,
@@ -291,9 +297,16 @@ class LudoRepository(
                     "title" to "Royal Strategist",
                     "bio" to "",
                     "characterLook" to CharacterLook.DEFAULT_ENCODED,
+                    "avatarId" to PresetAvatar.INITIAL.id,
+                    "avatarFrame" to AvatarFrame.CLASSIC_GOLD.id,
+                    "customAvatarData" to "",
                     "coins" to startingCoins.coerceIn(0L, 5000L),
                     "totalCoinsEarned" to 0L,
                     "lastDailyClaimDay" to 0L,
+                    "weeklyRewardWeekId" to 0L,
+                    "weeklyClaimedDays" to emptyList<Long>(),
+                    "loginStreakDays" to 0L,
+                    "claimedAchievements" to emptyList<String>(),
                     "wins" to 0L,
                     "gamesPlayed" to 0L,
                     "captures" to 0L,
@@ -303,7 +316,7 @@ class LudoRepository(
                 )
                 ref.set(payload).await()
             } else {
-                // Backfill email or coin wallet on legacy profiles silently
+                // Backfill email or new optional profile fields on legacy profiles silently
                 val updates = mutableMapOf<String, Any>()
                 if (cleanEmail.isNotBlank() && snap.getString("email").isNullOrBlank()) {
                     updates["email"] = cleanEmail
@@ -313,6 +326,13 @@ class LudoRepository(
                 }
                 if (!snap.contains("totalCoinsEarned")) updates["totalCoinsEarned"] = 0L
                 if (!snap.contains("lastDailyClaimDay")) updates["lastDailyClaimDay"] = 0L
+                if (!snap.contains("avatarId")) updates["avatarId"] = PresetAvatar.INITIAL.id
+                if (!snap.contains("avatarFrame")) updates["avatarFrame"] = AvatarFrame.CLASSIC_GOLD.id
+                if (!snap.contains("customAvatarData")) updates["customAvatarData"] = ""
+                if (!snap.contains("weeklyRewardWeekId")) updates["weeklyRewardWeekId"] = 0L
+                if (!snap.contains("weeklyClaimedDays")) updates["weeklyClaimedDays"] = emptyList<Long>()
+                if (!snap.contains("loginStreakDays")) updates["loginStreakDays"] = 0L
+                if (!snap.contains("claimedAchievements")) updates["claimedAchievements"] = emptyList<String>()
                 if (updates.isNotEmpty()) {
                     updates["updatedAt"] = FieldValue.serverTimestamp()
                     ref.update(updates).await()
@@ -328,29 +348,99 @@ class LudoRepository(
         }
     }
 
-    suspend fun claimDailyBonus(uid: String, bonusAmount: Long): Result<Long> {
+    /** Unified Monday-to-Sunday daily login reward claim transaction (prevents double claiming across UI surfaces). */
+    suspend fun claimDailyLoginReward(uid: String): Result<Pair<Long, Long>> {
         val path = "users/$uid"
-        val todayEpochDay = System.currentTimeMillis() / 86_400_000L
-        val safeBonus = bonusAmount.coerceIn(0L, 4500L)
+        val now = System.currentTimeMillis()
+        val todayEpochDay = WeeklyLoginCalendar.calendarEpochDay(now)
+        val currentWeekId = WeeklyLoginCalendar.weekIdFor(now)
+        val dayIndex = WeeklyLoginCalendar.dayIndexMonToSun(now)
+        val rewardCoins = WeeklyLoginCalendar.rewardForDay(dayIndex)
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed." }
+            val ref = db.collection("users").document(uid)
+            val resultPair = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val lastDay = snap.getLong("lastDailyClaimDay") ?: 0L
+                if (todayEpochDay <= lastDay) {
+                    throw IllegalStateException("Today's reward is already claimed. Come back tomorrow!")
+                }
+                val curCoins = snap.getLong("coins") ?: 1000L
+                val curEarned = snap.getLong("totalCoinsEarned") ?: 0L
+                val storedWeekId = snap.getLong("weeklyRewardWeekId") ?: 0L
+                @Suppress("UNCHECKED_CAST")
+                val existingDays = (snap.get("weeklyClaimedDays") as? List<*>)
+                    ?.mapNotNull { (it as? Number)?.toLong() }
+                    ?.filter { it in 0L..6L }
+                    .orEmpty()
+                val updatedDays = if (storedWeekId == currentWeekId) {
+                    (existingDays + dayIndex.toLong()).distinct().sorted()
+                } else {
+                    listOf(dayIndex.toLong())
+                }
+                val prevStreak = snap.getLong("loginStreakDays") ?: 0L
+                val nextStreak = if (lastDay > 0L && todayEpochDay == lastDay + 1L) {
+                    (prevStreak + 1L).coerceAtMost(10_000L)
+                } else {
+                    1L
+                }
+                val nextCoins = (curCoins + rewardCoins).coerceAtMost(100_000_000L)
+                tx.update(
+                    ref,
+                    mapOf(
+                        "coins" to nextCoins,
+                        "totalCoinsEarned" to curEarned + rewardCoins,
+                        "lastDailyClaimDay" to todayEpochDay,
+                        "weeklyRewardWeekId" to currentWeekId,
+                        "weeklyClaimedDays" to updatedDays,
+                        "loginStreakDays" to nextStreak,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                rewardCoins to nextCoins
+            }.await()
+            syncLeaderboardEntry(uid)
+            Result.success(resultPair)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Verifies unlock criteria inside a transaction and awards a one-time Gold Coin reward for the achievement. */
+    suspend fun claimAchievement(uid: String, achievementId: String): Result<Long> {
+        val def = AchievementCatalog.findById(achievementId)
+            ?: return Result.failure(IllegalArgumentException("Unknown achievement."))
+        val path = "users/$uid"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Active user changed." }
             val ref = db.collection("users").document(uid)
             val newBalance = db.runTransaction { tx ->
                 val snap = tx.get(ref)
-                val lastDay = snap.getLong("lastDailyClaimDay") ?: 0L
-                if (todayEpochDay <= lastDay) {
-                    throw IllegalStateException("Daily bonus already claimed today. Come back tomorrow!")
+                val profile = snap.toObject(UserProfile::class.java)
+                    ?: throw IllegalStateException("Profile not found.")
+                if (achievementId in profile.claimedAchievements) {
+                    throw IllegalStateException("Reward already claimed.")
+                }
+                val progress = AchievementCatalog.evaluate(profile).firstOrNull { it.def.id == achievementId }
+                    ?: throw IllegalStateException("Achievement unavailable.")
+                if (!progress.isUnlocked) {
+                    throw IllegalStateException("Complete this achievement first to claim its reward.")
                 }
                 val curCoins = snap.getLong("coins") ?: 1000L
                 val curEarned = snap.getLong("totalCoinsEarned") ?: 0L
-                val nextCoins = (curCoins + safeBonus).coerceAtMost(100_000_000L)
+                val nextCoins = (curCoins + def.rewardCoins).coerceAtMost(100_000_000L)
+                val updatedClaims = (profile.claimedAchievements + achievementId).distinct().take(50)
                 tx.update(
                     ref,
                     mapOf(
                         "coins" to nextCoins,
-                        "totalCoinsEarned" to curEarned + safeBonus,
-                        "lastDailyClaimDay" to todayEpochDay,
+                        "totalCoinsEarned" to curEarned + def.rewardCoins,
+                        "claimedAchievements" to updatedClaims,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )
@@ -406,6 +496,9 @@ class LudoRepository(
         rawTitle: String,
         rawBio: String,
         characterLook: CharacterLook,
+        avatarId: String = PresetAvatar.INITIAL.id,
+        avatarFrame: String = AvatarFrame.CLASSIC_GOLD.id,
+        customAvatarData: String = "",
     ): Result<Unit> {
         val path = "users/$uid"
         return try {
@@ -415,12 +508,24 @@ class LudoRepository(
             val cleanTitle = rawTitle.trim().replace(Regex("\\s+"), " ").take(32)
             val cleanBio = rawBio.trim().take(80)
             val encodedLook = characterLook.normalized().encode().take(64)
+            val safeAvatarId = PresetAvatar.fromId(avatarId).id
+            val safeFrame = AvatarFrame.fromId(avatarFrame).id
+            val safeCustomData = if (customAvatarData.length <= 32_000 &&
+                (customAvatarData.isEmpty() || customAvatarData.startsWith("data:image/"))
+            ) {
+                customAvatarData
+            } else {
+                ""
+            }
             db.collection("users").document(uid).update(
                 mapOf(
                     "displayName" to cleanName,
                     "title" to cleanTitle,
                     "bio" to cleanBio,
                     "characterLook" to encodedLook,
+                    "avatarId" to safeAvatarId,
+                    "avatarFrame" to safeFrame,
+                    "customAvatarData" to safeCustomData,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ),
             ).await()

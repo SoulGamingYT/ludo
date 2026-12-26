@@ -523,6 +523,9 @@ private fun AuthenticatedLudoHost(
     val adminMatchesState by viewModel.adminMatches.collectAsStateWithLifecycle()
     val isClaimingDaily by viewModel.isClaimingDaily.collectAsStateWithLifecycle()
     val walletStatusMessage by viewModel.walletStatusMessage.collectAsStateWithLifecycle()
+    val dailyRewardStatus by viewModel.dailyRewardStatus.collectAsStateWithLifecycle()
+    val claimingAchievementId by viewModel.claimingAchievementId.collectAsStateWithLifecycle()
+    val achievementStatus by viewModel.achievementStatus.collectAsStateWithLifecycle()
     val lastRewardSummary by viewModel.lastRewardSummary.collectAsStateWithLifecycle()
     val coinRewardTick by viewModel.coinRewardTick.collectAsStateWithLifecycle()
     val preferredCount by viewModel.preferredPlayerCount.collectAsStateWithLifecycle()
@@ -539,6 +542,9 @@ private fun AuthenticatedLudoHost(
     val playerTitle by viewModel.playerTitle.collectAsStateWithLifecycle()
     val playerBio by viewModel.playerBio.collectAsStateWithLifecycle()
     val characterLook by viewModel.characterLook.collectAsStateWithLifecycle()
+    val avatarId by viewModel.avatarId.collectAsStateWithLifecycle()
+    val avatarFrame by viewModel.avatarFrame.collectAsStateWithLifecycle()
+    val customAvatarData by viewModel.customAvatarData.collectAsStateWithLifecycle()
     val cameraResetTick by viewModel.cameraResetTick.collectAsStateWithLifecycle()
 
     val soundAndHaptics = remember(context) { SoundAndHaptics(context) }
@@ -622,6 +628,9 @@ private fun AuthenticatedLudoHost(
                     playerTitle = playerTitle,
                     playerBio = playerBio,
                     characterLook = characterLook,
+                    avatarId = avatarId,
+                    avatarFrame = avatarFrame,
+                    customAvatarData = customAvatarData,
                     profileState = profileState,
                     openLobbiesState = openLobbiesState,
                     leaderboardState = leaderboardState,
@@ -632,6 +641,9 @@ private fun AuthenticatedLudoHost(
                     canClaimDaily = viewModel.canClaimDailyBonus(),
                     isClaimingDaily = isClaimingDaily,
                     walletStatusMessage = walletStatusMessage,
+                    dailyRewardStatus = dailyRewardStatus,
+                    claimingAchievementId = claimingAchievementId,
+                    achievementStatus = achievementStatus,
                     preferredPlayerCount = preferredCount,
                     selectedEntryFee = selectedEntryFee,
                     selectedRules = selectedRules,
@@ -647,6 +659,9 @@ private fun AuthenticatedLudoHost(
                     onSaveProfile = viewModel::updateProfile,
                     onClaimDailyBonus = viewModel::claimDailyBonus,
                     onClearWalletStatus = viewModel::clearWalletStatus,
+                    onClearDailyRewardStatus = viewModel::clearDailyRewardStatus,
+                    onClaimAchievement = viewModel::claimAchievement,
+                    onClearAchievementStatus = viewModel::clearAchievementStatus,
                     onAdminUpdateUser = viewModel::adminUpdateUser,
                     onAdminDeleteMatch = viewModel::adminDeleteMatch,
                     onAdminSaveEconomy = viewModel::adminSaveEconomy,

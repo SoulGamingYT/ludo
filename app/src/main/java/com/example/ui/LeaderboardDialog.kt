@@ -55,7 +55,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.LeaderboardEntry
 import com.example.data.UiState
 import com.example.game3d.CharacterLook
-import com.example.game3d.CharacterPalettes
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.GlassBorder
@@ -277,7 +276,6 @@ private fun LeaderboardRow(
         else -> WalnutSurfaceHigh
     }
     val look = remember(entry.characterLook) { CharacterLook.decode(entry.characterLook, fallbackSeat = 0) }
-    val avatarColor = CharacterPalettes.OUTFIT_COLORS[look.normalized().outfitIndex]
     val winRate = if (entry.gamesPlayed > 0L) {
         ((entry.wins * 100L) / entry.gamesPlayed).coerceIn(0L, 100L)
     } else {
@@ -337,22 +335,15 @@ private fun LeaderboardRow(
             }
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Character Avatar
-            Surface(
-                shape = CircleShape,
-                color = avatarColor,
-                border = BorderStroke(1.dp, if (isCurrentUser) ChampagneGold else GlassBorder),
-                modifier = Modifier.size(40.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = entry.displayName.firstOrNull()?.uppercase() ?: "P",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = IvoryText,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
+            // Framed Player Avatar
+            FramedAvatar(
+                displayName = entry.displayName.ifBlank { "Player" },
+                characterLook = look,
+                avatarId = entry.avatarId,
+                avatarFrame = entry.avatarFrame,
+                customAvatarData = entry.customAvatarData,
+                size = 44.dp,
+            )
             Spacer(modifier = Modifier.width(10.dp))
 
             // Name & Sub-stats

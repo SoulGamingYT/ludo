@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Star
@@ -69,13 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AchievementCatalog
 import com.example.data.EconomyConfig
 import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.data.WeeklyLoginCalendar
 import com.example.game3d.CharacterLook
-import com.example.game3d.CharacterPalettes
 import com.example.game3d.GameMode
 import com.example.game3d.GameRules
 import com.example.ui.theme.BurnishedGold
@@ -97,6 +100,9 @@ fun LobbyScreen(
     playerTitle: String,
     playerBio: String,
     characterLook: CharacterLook,
+    avatarId: String,
+    avatarFrame: String,
+    customAvatarData: String,
     profileState: UiState<UserProfile?>,
     openLobbiesState: UiState<List<LudoMatch>>,
     leaderboardState: UiState<List<LeaderboardEntry>>,
@@ -107,6 +113,9 @@ fun LobbyScreen(
     canClaimDaily: Boolean,
     isClaimingDaily: Boolean,
     walletStatusMessage: String?,
+    dailyRewardStatus: String?,
+    claimingAchievementId: String?,
+    achievementStatus: String?,
     preferredPlayerCount: Int,
     selectedEntryFee: Long,
     selectedRules: GameRules,
@@ -119,9 +128,21 @@ fun LobbyScreen(
     onCreatePrivateRoom: (GameRules, Long) -> Unit,
     onJoinByCode: (String) -> Unit,
     onStartLocalMatch: (humans: Int, total: Int, rules: GameRules) -> Unit,
-    onSaveProfile: (name: String, title: String, bio: String, look: CharacterLook, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onSaveProfile: (
+        name: String,
+        title: String,
+        bio: String,
+        look: CharacterLook,
+        avatarId: String,
+        avatarFrame: String,
+        customAvatarData: String,
+        onDone: (Result<Unit>) -> Unit,
+    ) -> Unit,
     onClaimDailyBonus: () -> Unit,
     onClearWalletStatus: () -> Unit,
+    onClearDailyRewardStatus: () -> Unit,
+    onClaimAchievement: (String) -> Unit,
+    onClearAchievementStatus: () -> Unit,
     onAdminUpdateUser: (targetUid: String, coins: Long, rating: Long, title: String, onDone: (Result<Unit>) -> Unit) -> Unit,
     onAdminDeleteMatch: (matchId: String, onDone: (Result<Unit>) -> Unit) -> Unit,
     onAdminSaveEconomy: (EconomyConfig, onDone: (Result<Unit>) -> Unit) -> Unit,
@@ -137,13 +158,20 @@ fun LobbyScreen(
     var showWalletDialog by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
     var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showDailyRewardsDialog by remember { mutableStateOf(false) }
+    var showAchievementsDialog by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
     val wins = profile?.wins ?: 0L
     val coins = profile?.coins ?: 1000L
     val totalEarned = profile?.totalCoinsEarned ?: 0L
-    val avatarColor = CharacterPalettes.OUTFIT_COLORS[characterLook.normalized().outfitIndex]
+    val claimableAchievements = remember(profile) {
+        AchievementCatalog.evaluate(profile).count { it.canClaim }
+    }
+    val todayRewardAmount = remember {
+        WeeklyLoginCalendar.rewardForDay(WeeklyLoginCalendar.dayIndexMonToSun())
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         // Subtle gradient veil allowing live orbiting 3D board to shine right through the top half!
@@ -184,21 +212,14 @@ fun LobbyScreen(
                     modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = avatarColor,
-                        border = BorderStroke(1.5.dp, ChampagneGold),
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = displayName.firstOrNull()?.uppercase() ?: "P",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = IvoryText,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                    FramedAvatar(
+                        displayName = displayName,
+                        characterLook = characterLook,
+                        avatarId = avatarId,
+                        avatarFrame = avatarFrame,
+                        customAvatarData = customAvatarData,
+                        size = 48.dp,
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -262,10 +283,12 @@ fun LobbyScreen(
                 }
             }
 
-            // Currency Pill + optional Admin Announcement Banner
+            // Quick Action Pill Strip: Coins | Daily (Mon-Sun) | Achievements | Ranks
             Spacer(modifier = Modifier.height(6.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -282,7 +305,7 @@ fun LobbyScreen(
                         .testTag("open_wallet_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -298,8 +321,81 @@ fun LobbyScreen(
                             color = ChampagneGold,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = VelvetSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, if (canClaimDaily) LudoEmerald else BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable {
+                            onClearDailyRewardStatus()
+                            showDailyRewardsDialog = true
+                        }
+                        .testTag("open_daily_rewards_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = "Daily Login Rewards",
+                            tint = if (canClaimDaily) LudoEmerald else ChampagneGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Daily",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (canClaimDaily) LudoEmerald else ChampagneGold,
+                            fontWeight = FontWeight.Bold,
+                        )
                         if (canClaimDaily) {
                             Surface(shape = CircleShape, color = LudoEmerald, modifier = Modifier.size(8.dp)) {}
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = VelvetSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, if (claimableAchievements > 0) LudoEmerald else BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable {
+                            onClearAchievementStatus()
+                            showAchievementsDialog = true
+                        }
+                        .testTag("open_achievements_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MilitaryTech,
+                            contentDescription = "Achievements",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Goals",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ChampagneGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (claimableAchievements > 0) {
+                            Surface(shape = CircleShape, color = LudoEmerald) {
+                                Text(
+                                    text = "$claimableAchievements",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianBg,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -313,7 +409,7 @@ fun LobbyScreen(
                         .testTag("open_leaderboard_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -331,27 +427,28 @@ fun LobbyScreen(
                         )
                     }
                 }
-                if (economyConfig.maintenanceBanner.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = BurnishedGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
-                        modifier = Modifier.weight(1f),
+            }
+            if (economyConfig.maintenanceBanner.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = BurnishedGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = economyConfig.maintenanceBanner,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ChampagneGold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Icon(Icons.Rounded.Campaign, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = economyConfig.maintenanceBanner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChampagneGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -741,11 +838,33 @@ fun LobbyScreen(
             balance = coins,
             totalEarned = totalEarned,
             economy = economyConfig,
+            todayDailyReward = todayRewardAmount,
             canClaimDaily = canClaimDaily,
             isClaiming = isClaimingDaily,
             statusMessage = walletStatusMessage,
             onClaimDaily = onClaimDailyBonus,
             onDismiss = { showWalletDialog = false },
+        )
+    }
+
+    if (showDailyRewardsDialog) {
+        DailyLoginRewardsDialog(
+            profile = profile,
+            canClaimToday = canClaimDaily,
+            isClaiming = isClaimingDaily,
+            statusMessage = dailyRewardStatus,
+            onClaimToday = onClaimDailyBonus,
+            onDismiss = { showDailyRewardsDialog = false },
+        )
+    }
+
+    if (showAchievementsDialog) {
+        AchievementsDialog(
+            profile = profile,
+            claimingAchievementId = claimingAchievementId,
+            statusMessage = achievementStatus,
+            onClaim = onClaimAchievement,
+            onDismiss = { showAchievementsDialog = false },
         )
     }
 
@@ -767,6 +886,9 @@ fun LobbyScreen(
             initialTitle = playerTitle,
             initialBio = playerBio,
             initialLook = characterLook,
+            initialAvatarId = avatarId,
+            initialAvatarFrame = avatarFrame,
+            initialCustomAvatarData = customAvatarData,
             profileStats = profile,
             onSave = onSaveProfile,
             onDismiss = { showProfileSheet = false },

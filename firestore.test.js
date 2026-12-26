@@ -195,3 +195,73 @@ test("Admin (asjidmalik51@gmail.com) privileges enforced and spoofed unverified 
     admin.collection("users").doc(ALICE).update({ coins: 50000, updatedAt: now })
   );
 });
+
+test("Avatars, VIP frames, custom photo cap, achievements (append-only), and Mon-Sun login rewards enforced", async () => {
+  const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
+  const bob = testEnv.authenticatedContext(BOB, { email: "bob@example.com", email_verified: true }).firestore();
+  const now = new Date(Date.now() - 800);
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE).set({
+      ...makeProfile(ALICE, "Alice"),
+      avatarId: "initial",
+      avatarFrame: "classic_gold",
+      customAvatarData: "",
+      weeklyRewardWeekId: 0,
+      weeklyClaimedDays: [],
+      loginStreakDays: 0,
+      claimedAchievements: [],
+    })
+  );
+
+  // Valid custom avatar + VIP frame + daily reward + achievement claim
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE).update({
+      avatarId: "custom",
+      avatarFrame: "royal_emerald",
+      customAvatarData: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      weeklyRewardWeekId: 20261221,
+      weeklyClaimedDays: [0, 1],
+      loginStreakDays: 2,
+      claimedAchievements: ["style_icon"],
+      coins: 1500,
+      totalCoinsEarned: 500,
+      lastDailyClaimDay: 20810,
+      updatedAt: now,
+    })
+  );
+
+  // Attempting to remove a claimed achievement to re-claim must fail
+  await assertFails(
+    alice.collection("users").doc(ALICE).update({
+      claimedAchievements: [],
+      updatedAt: now,
+    })
+  );
+
+  // Oversized custom avatar (> 32000 chars) rejected
+  await assertFails(
+    alice.collection("users").doc(ALICE).update({
+      customAvatarData: "x".repeat(33000),
+      updatedAt: now,
+    })
+  );
+
+  // Public leaderboard accepts avatar/frame/photo projection without email
+  await assertSucceeds(
+    alice.collection("leaderboard").doc(ALICE).set({
+      ...makeLeaderboard(ALICE, "Alice"),
+      avatarId: "custom",
+      avatarFrame: "royal_emerald",
+      customAvatarData: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+    })
+  );
+  await assertSucceeds(bob.collection("leaderboard").get());
+  await assertFails(
+    bob.collection("leaderboard").doc(ALICE).update({
+      avatarFrame: "obsidian_diamond",
+      updatedAt: now,
+    })
+  );
+});
+

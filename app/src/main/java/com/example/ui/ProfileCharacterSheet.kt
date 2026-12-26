@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -33,8 +36,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,10 +72,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AvatarFrame
+import com.example.data.AvatarImageEncoder
+import com.example.data.PresetAvatar
 import com.example.data.UserProfile
 import com.example.game3d.CharacterAccessory
 import com.example.game3d.CharacterFace
@@ -96,20 +106,54 @@ fun ProfileCharacterSheet(
     initialTitle: String,
     initialBio: String,
     initialLook: CharacterLook,
+    initialAvatarId: String,
+    initialAvatarFrame: String,
+    initialCustomAvatarData: String,
     profileStats: UserProfile?,
-    onSave: (name: String, title: String, bio: String, look: CharacterLook, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onSave: (
+        name: String,
+        title: String,
+        bio: String,
+        look: CharacterLook,
+        avatarId: String,
+        avatarFrame: String,
+        customAvatarData: String,
+        onDone: (Result<Unit>) -> Unit,
+    ) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Character, 1 = Profile
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Avatar, 1 = Character, 2 = Profile
 
     var draftName by remember(initialName) { mutableStateOf(initialName) }
     var draftTitle by remember(initialTitle) { mutableStateOf(initialTitle.ifBlank { "Royal Strategist" }) }
     var draftBio by remember(initialBio) { mutableStateOf(initialBio) }
     var draftLook by remember(initialLook) { mutableStateOf(initialLook.normalized()) }
+    var draftAvatarId by remember(initialAvatarId) { mutableStateOf(PresetAvatar.fromId(initialAvatarId).id) }
+    var draftAvatarFrame by remember(initialAvatarFrame) { mutableStateOf(AvatarFrame.fromId(initialAvatarFrame).id) }
+    var draftCustomData by remember(initialCustomAvatarData) { mutableStateOf(initialCustomAvatarData) }
+    var photoStatus by remember { mutableStateOf<String?>(null) }
 
     var isSaving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        photoStatus = null
+        saveError = null
+        AvatarImageEncoder.encodeFromUri(context, uri)
+            .onSuccess { encoded ->
+                draftCustomData = encoded
+                draftAvatarId = PresetAvatar.CUSTOM.id
+                photoStatus = "Photo ready! Tap Save Changes to apply."
+            }
+            .onFailure { err ->
+                saveError = err.message ?: "Unable to load selected photo."
+            }
+    }
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -166,10 +210,21 @@ fun ProfileCharacterSheet(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CharacterPreviewBadge(
-                        look = draftLook,
-                        modifier = Modifier.size(124.dp),
-                    )
+                    if (selectedTab == 0) {
+                        FramedAvatar(
+                            displayName = draftName.ifBlank { "Player" },
+                            characterLook = draftLook,
+                            avatarId = draftAvatarId,
+                            avatarFrame = draftAvatarFrame,
+                            customAvatarData = draftCustomData,
+                            size = 104.dp,
+                        )
+                    } else {
+                        CharacterPreviewBadge(
+                            look = draftLook,
+                            modifier = Modifier.size(124.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -196,29 +251,57 @@ fun ProfileCharacterSheet(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "${draftLook.style.label} · ${draftLook.hairStyle.label} · ${draftLook.accessory.label}",
+                            text = if (selectedTab == 0) {
+                                "${PresetAvatar.fromId(draftAvatarId).label} · ${AvatarFrame.fromId(draftAvatarFrame).label}"
+                            } else {
+                                "${draftLook.style.label} · ${draftLook.hairStyle.label} · ${draftLook.accessory.label}"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MutedIvory,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = { draftLook = CharacterLook.random() },
-                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("randomize_character_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Casino,
-                                contentDescription = null,
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Randomize", color = ChampagneGold, style = MaterialTheme.typography.labelLarge)
+                        if (selectedTab == 0) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("upload_custom_avatar_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Upload Photo", color = ChampagneGold, style = MaterialTheme.typography.labelLarge)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { draftLook = CharacterLook.random() },
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("randomize_character_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Casino,
+                                    contentDescription = null,
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Randomize", color = ChampagneGold, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -226,24 +309,32 @@ fun ProfileCharacterSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Mode Tabs: Character | Profile
+            // Mode Tabs: Avatar | Character | Profile
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SheetTabButton(
-                    label = "Character",
-                    icon = Icons.Rounded.Face,
+                    label = "Avatar",
+                    icon = Icons.Rounded.PhotoLibrary,
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    tag = "tab_avatar",
+                    modifier = Modifier.weight(1f),
+                )
+                SheetTabButton(
+                    label = "3D Look",
+                    icon = Icons.Rounded.Face,
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
                     tag = "tab_character",
                     modifier = Modifier.weight(1f),
                 )
                 SheetTabButton(
                     label = "Profile",
                     icon = Icons.Rounded.Person,
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
                     tag = "tab_profile",
                     modifier = Modifier.weight(1f),
                 )
@@ -260,6 +351,176 @@ fun ProfileCharacterSheet(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (selectedTab == 0) {
+                    SectionLabel("Choose Avatar")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PresetAvatar.entries.forEach { preset ->
+                            val isCustom = preset == PresetAvatar.CUSTOM
+                            val available = !isCustom || draftCustomData.isNotBlank()
+                            val selected = draftAvatarId == preset.id
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) BurnishedGold.copy(alpha = 0.2f) else WalnutSurfaceHigh,
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) ChampagneGold else GlassBorder,
+                                ),
+                                modifier = Modifier
+                                    .width(86.dp)
+                                    .clickable {
+                                        if (isCustom && draftCustomData.isBlank()) {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        } else {
+                                            draftAvatarId = preset.id
+                                        }
+                                    }
+                                    .testTag("avatar_option_${preset.id}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (isCustom && !available) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = WalnutSurfaceElevated,
+                                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                                            modifier = Modifier.size(52.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Upload photo", tint = ChampagneGold, modifier = Modifier.size(22.dp))
+                                            }
+                                        }
+                                    } else {
+                                        FramedAvatar(
+                                            displayName = draftName.ifBlank { "P" },
+                                            characterLook = draftLook,
+                                            avatarId = preset.id,
+                                            avatarFrame = draftAvatarFrame,
+                                            customAvatarData = draftCustomData,
+                                            size = 52.dp,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isCustom && !available) "Upload" else preset.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) ChampagneGold else IvoryText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!photoStatus.isNullOrBlank()) {
+                        Text(
+                            text = photoStatus.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = com.example.ui.theme.LudoEmerald,
+                        )
+                    }
+
+                    if (draftCustomData.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                draftCustomData = ""
+                                if (draftAvatarId == PresetAvatar.CUSTOM.id) {
+                                    draftAvatarId = PresetAvatar.INITIAL.id
+                                }
+                                photoStatus = "Custom photo removed."
+                            },
+                            border = BorderStroke(1.dp, GlassBorder),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("remove_custom_avatar_button"),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MutedIvory, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Remove Custom Photo", color = MutedIvory, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
+                    SectionLabel("VIP Avatar Frame")
+                    val wins = profileStats?.wins ?: 0L
+                    val claimedAch = profileStats?.claimedAchievements?.size ?: 0
+                    val streak = profileStats?.loginStreakDays ?: 0L
+                    val earned = profileStats?.totalCoinsEarned ?: 0L
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AvatarFrame.entries.forEach { frame ->
+                            val unlocked = frame.isUnlocked(wins, claimedAch, streak, earned)
+                            val selected = draftAvatarFrame == frame.id
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) BurnishedGold.copy(alpha = 0.2f) else WalnutSurfaceHigh,
+                                border = BorderStroke(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) ChampagneGold else GlassBorder,
+                                ),
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .clickable(enabled = unlocked) {
+                                        draftAvatarFrame = frame.id
+                                    }
+                                    .testTag("frame_option_${frame.id}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.BottomEnd) {
+                                        FramedAvatar(
+                                            displayName = draftName.ifBlank { "P" },
+                                            characterLook = draftLook,
+                                            avatarId = draftAvatarId,
+                                            avatarFrame = frame.id,
+                                            customAvatarData = draftCustomData,
+                                            size = 52.dp,
+                                        )
+                                        if (!unlocked) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = ObsidianBg,
+                                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                                                modifier = Modifier.size(20.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = ChampagneGold, modifier = Modifier.size(12.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = frame.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) ChampagneGold else if (unlocked) IvoryText else MutedIvory,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!unlocked) {
+                                        Text(
+                                            text = frame.unlockHint,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MutedIvory.copy(alpha = 0.72f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (selectedTab == 1) {
                     SectionLabel("Archetype & Prop")
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -445,7 +706,15 @@ fun ProfileCharacterSheet(
                     onClick = {
                         saveError = null
                         isSaving = true
-                        onSave(draftName, draftTitle, draftBio, draftLook) { result ->
+                        onSave(
+                            draftName,
+                            draftTitle,
+                            draftBio,
+                            draftLook,
+                            draftAvatarId,
+                            draftAvatarFrame,
+                            draftCustomData,
+                        ) { result ->
                             isSaving = false
                             result.onSuccess { onDismiss() }
                                 .onFailure { err ->

@@ -59,6 +59,7 @@ fun WalletDialog(
     balance: Long,
     totalEarned: Long,
     economy: EconomyConfig,
+    todayDailyReward: Long,
     canClaimDaily: Boolean,
     isClaiming: Boolean,
     statusMessage: String?,
@@ -148,9 +149,9 @@ fun WalletDialog(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (canClaimDaily) {
-                                "Claim Daily Bonus (+${formatCoins(economy.dailyBonusCoins)})"
+                                "Claim Daily Login (+${formatCoins(todayDailyReward)})"
                             } else {
-                                "Daily Bonus Claimed Today"
+                                "Daily Reward Claimed Today"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
