@@ -26,8 +26,8 @@ data class RemoteUpdateConfig(
         const val KEY_MAINTENANCE_MODE = "maintenance_mode"
         const val KEY_MAINTENANCE_MESSAGE = "maintenance_message"
 
-        const val DEFAULT_VERSION_CODE = 12L
-        const val DEFAULT_VERSION_NAME = "1.2.0"
+        const val DEFAULT_VERSION_CODE = 13L
+        const val DEFAULT_VERSION_NAME = "1.2.1"
         const val DEFAULT_UPDATE_TITLE = "New Update Available!"
         const val DEFAULT_UPDATE_MESSAGE = "A new version of Ludo is available."
         const val DEFAULT_MAINTENANCE_MESSAGE = "We're currently improving the game."

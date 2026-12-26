@@ -37,6 +37,8 @@ data class CoinRewardSummary(
     val prizePot: Long,
     val baseReward: Long,
     val captureBonus: Long,
+    val capturesCount: Int = 0,
+    val sourceLabel: String = "Online Match Reward",
 )
 
 @Keep

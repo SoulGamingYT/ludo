@@ -197,4 +197,31 @@ class LudoGameEngineTest {
         state = LudoGameEngine.applyRoll(state, diceValue = 4, seed = 3L)
         assertEquals(0, state.currentTurn)
     }
+
+    @Test
+    fun smartDiceRollerProducesHealthySixRateAndUnlocksYard() {
+        val rng = kotlin.random.Random(2026)
+        var sixes = 0
+        repeat(600) {
+            val v = LudoGameEngine.rollSmartDiceValue(dryStreakForSeat = 0, allPawnsInYard = false, random = rng)
+            assertTrue("Roll must be in 1..6, got $v", v in 1..6)
+            if (v == 6) sixes++
+        }
+        assertTrue("Expected lively 6 rate (>16%), got $sixes/600", sixes >= 95)
+
+        // After 6 dry rolls with all pawns locked in yard, next roll must guarantee a 6
+        repeat(20) {
+            assertEquals(
+                6,
+                LudoGameEngine.rollSmartDiceValue(dryStreakForSeat = 6, allPawnsInYard = true, random = rng),
+            )
+        }
+        // After 9 dry rolls anywhere on the board, next roll must guarantee a 6
+        repeat(20) {
+            assertEquals(
+                6,
+                LudoGameEngine.rollSmartDiceValue(dryStreakForSeat = 9, allPawnsInYard = false, random = rng),
+            )
+        }
+    }
 }

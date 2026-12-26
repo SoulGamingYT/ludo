@@ -2,15 +2,15 @@
 <defaultsMap>
     <entry>
         <key>latest_version_code</key>
-        <value>12</value>
+        <value>13</value>
     </entry>
     <entry>
         <key>latest_version_name</key>
-        <value>1.2.0</value>
+        <value>1.2.1</value>
     </entry>
     <entry>
         <key>minimum_version_code</key>
-        <value>12</value>
+        <value>13</value>
     </entry>
     <entry>
         <key>update_title</key>

@@ -95,6 +95,30 @@ object LudoGameEngine {
 
     const val MAX_BANKED_ROLLS = 6
 
+    /**
+     * Fair per-seat dice roller tuned for lively tabletop pacing without punishing dry streaks.
+     * Grants a healthy baseline chance for 6s and ramps odds progressively after consecutive
+     * non-6 rolls (faster when all four pawns are still waiting in the yard).
+     */
+    fun rollSmartDiceValue(
+        dryStreakForSeat: Int,
+        allPawnsInYard: Boolean,
+        random: Random = Random.Default,
+    ): Int {
+        val dry = dryStreakForSeat.coerceAtLeast(0)
+        val sixChance = when {
+            allPawnsInYard && dry >= 6 -> 1.0f
+            allPawnsInYard && dry >= 4 -> 0.56f
+            allPawnsInYard && dry >= 2 -> 0.36f
+            allPawnsInYard -> 0.28f
+            dry >= 9 -> 1.0f
+            dry >= 6 -> 0.48f
+            dry >= 4 -> 0.32f
+            else -> 0.22f
+        }
+        return if (random.nextFloat() < sixChance) 6 else random.nextInt(1, 6)
+    }
+
     private fun isYardUnlockDice(rules: GameRules, dice: Int): Boolean =
         dice == 6 || (rules.openOnOneOrSix && dice == 1)
 

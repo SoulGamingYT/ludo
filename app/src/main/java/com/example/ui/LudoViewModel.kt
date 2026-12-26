@@ -14,6 +14,7 @@ import com.example.data.UserProfile
 import com.example.data.unwrapFirestoreError
 import com.example.game3d.CharacterLook
 import com.example.game3d.GameRules
+import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -91,6 +92,10 @@ class LudoViewModel(
     private var statsRecordedForMatch = false
     private var sessionCaptures = 0
     private var lastLocalModeConfig: Pair<Int, Int> = 1 to 4 // (humans, total)
+    private val seatSixDryStreaks = IntArray(4)
+    private var pendingRollBanner: String? = null
+    private val _coinRewardTick = MutableStateFlow(0)
+    val coinRewardTick: StateFlow<Int> = _coinRewardTick.asStateFlow()
 
     private val defaultDisplayName = initialDisplayName.trim().ifBlank { "Player" }.take(24)
 
@@ -373,6 +378,8 @@ class LudoViewModel(
         botJob?.cancel()
         statsRecordedForMatch = false
         sessionCaptures = 0
+        seatSixDryStreaks.fill(0)
+        pendingRollBanner = null
         lastLocalModeConfig = humanPlayers to totalPlayers
         _selectedRules.value = rules
         _activeMatch.value = null
@@ -436,12 +443,11 @@ class LudoViewModel(
         }
     }
 
-    fun createPrivateRoom(rules: GameRules = _selectedRules.value, entryFee: Long = _selectedEntryFee.value) {
+    fun createPrivateRoom(rules: GameRules = _selectedRules.value, entryFee: Long = 0L) {
         if (_isBusy.value) return
         _isBusy.value = true
         _errorMessage.value = null
         _selectedRules.value = rules
-        _selectedEntryFee.value = entryFee
         viewModelScope.launch {
             val result = repository.createMatch(
                 displayName = _displayName.value,
@@ -449,7 +455,7 @@ class LudoViewModel(
                 publicMatch = false,
                 hostLook = _characterLook.value,
                 rules = rules,
-                entryFee = entryFee,
+                entryFee = 0L,
             )
             _isBusy.value = false
             result.onSuccess { match -> enterOnlineMatch(match) }
@@ -489,6 +495,8 @@ class LudoViewModel(
         botJob?.cancel()
         statsRecordedForMatch = false
         sessionCaptures = 0
+        seatSixDryStreaks.fill(0)
+        pendingRollBanner = null
         _lastRewardSummary.value = null
         _activeMatch.value = match
         val initial = match.toGameState()
@@ -541,8 +549,13 @@ class LudoViewModel(
                     } else if (live.status == LudoMatch.STATUS_FINISHED && !statsRecordedForMatch) {
                         val won = incoming.winnerSeat == live.seatIndexFor(currentUserId)
                         statsRecordedForMatch = true
-                        val reward = computeCoinReward(won = won, captures = sessionCaptures, match = live)
+                        val reward = computeCoinReward(
+                            won = won,
+                            captures = sessionCaptures,
+                            match = live,
+                        )
                         _lastRewardSummary.value = reward
+                        if (reward.totalCoins > 0L) _coinRewardTick.value += 1
                         viewModelScope.launch {
                             repository.recordMatchResult(currentUserId, won, sessionCaptures, reward.totalCoins)
                         }
@@ -564,13 +577,19 @@ class LudoViewModel(
         if (state.turnPhase == TurnPhase.FINISHED || _isDiceAnimating.value || _isPawnAnimating.value) return
         if (!forceFromBot && !canRollNow()) return
 
-        val value = Random.nextInt(1, 7)
+        val seat = state.currentTurn
+        val allInYard = (0 until 4).all { state.pawnStep(seat, it) == LudoBoardGeometry.STEP_YARD }
+        val value = LudoGameEngine.rollSmartDiceValue(
+            dryStreakForSeat = seatSixDryStreaks[seat],
+            allPawnsInYard = allInYard,
+        )
+        seatSixDryStreaks[seat] = if (value == 6) 0 else seatSixDryStreaks[seat] + 1
         val seed = Random.nextLong(1L, Long.MAX_VALUE)
         val next = LudoGameEngine.applyRoll(state, value, seed)
         _isDiceAnimating.value = true
+        pendingRollBanner = next.eventMessage.takeIf { it.isNotBlank() }
         _gameState.value = next
         syncSelectedRollIndex(next)
-        if (next.eventMessage.isNotBlank()) showBanner(next.eventMessage)
 
         if (scr.isOnline && scr.matchId != null) {
             viewModelScope.launch {
@@ -610,23 +629,46 @@ class LudoViewModel(
         } else if (outcome.wonMatch && !statsRecordedForMatch) {
             val won = outcome.nextState.winnerSeat == 0
             statsRecordedForMatch = true
-            val reward = computeCoinReward(won = won, captures = sessionCaptures, match = null)
+            val reward = computeCoinReward(
+                won = won,
+                captures = sessionCaptures,
+                match = null,
+            )
             _lastRewardSummary.value = reward
-            viewModelScope.launch {
-                repository.recordMatchResult(currentUserId, won, sessionCaptures, reward.totalCoins)
-            }
+            // Local / CPU / Pass & Play matches never award coins.
         }
     }
 
-    private fun computeCoinReward(won: Boolean, captures: Int, match: LudoMatch?): CoinRewardSummary {
+    private fun computeCoinReward(
+        won: Boolean,
+        captures: Int,
+        match: LudoMatch?,
+    ): CoinRewardSummary {
+        val safeCaptures = captures.coerceAtLeast(0)
+        val isEligiblePaidMatch = match != null &&
+            match.publicMatch &&
+            match.entryFee > 0L &&
+            match.memberUids.size >= 2
+        if (!isEligiblePaidMatch) {
+            val label = when {
+                match == null -> "Local / CPU Match · No Coins"
+                !match.publicMatch -> "Private Room · No Coins"
+                else -> "Free Match · No Coins"
+            }
+            return CoinRewardSummary(
+                won = won,
+                totalCoins = 0L,
+                prizePot = 0L,
+                baseReward = 0L,
+                captureBonus = 0L,
+                capturesCount = safeCaptures,
+                sourceLabel = label,
+            )
+        }
         val econ = economyConfig.value
         val base = if (won) econ.winRewardCoins else econ.participationRewardCoins
-        val capBonus = captures.coerceAtLeast(0) * econ.captureRewardCoins
-        val pot = if (won && match != null && match.entryFee > 0L) {
-            match.entryFee * match.memberUids.size.coerceAtLeast(1)
-        } else {
-            0L
-        }
+        val capBonus = safeCaptures * econ.captureRewardCoins
+        val pot = if (won) match.entryFee * match.memberUids.size.coerceAtLeast(1) else 0L
         val total = (base + capBonus + pot).coerceIn(0L, 210_000L)
         return CoinRewardSummary(
             won = won,
@@ -634,6 +676,8 @@ class LudoViewModel(
             prizePot = pot,
             baseReward = base,
             captureBonus = capBonus,
+            capturesCount = safeCaptures,
+            sourceLabel = "Staked Match Reward",
         )
     }
 
@@ -644,6 +688,10 @@ class LudoViewModel(
 
     fun onDiceAnimationFinished() {
         _isDiceAnimating.value = false
+        pendingRollBanner?.let { msg ->
+            pendingRollBanner = null
+            showBanner(msg)
+        }
         val state = _gameState.value
         syncSelectedRollIndex(state)
         // Auto-move only when player CANNOT roll again and there is exactly 1 banked roll with 1 legal move
@@ -718,6 +766,7 @@ class LudoViewModel(
         botJob?.cancel()
         _isDiceAnimating.value = false
         _isPawnAnimating.value = false
+        pendingRollBanner = null
         _activeMatch.value = null
         _screen.value = AppScreen.Lobby
         if (matchId != null) {

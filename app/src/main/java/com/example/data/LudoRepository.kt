@@ -560,7 +560,7 @@ class LudoRepository(
         return try {
             val uid = requireUserId()
             val safeMax = maxPlayers.coerceIn(2, 4)
-            val safeFee = entryFee.coerceIn(0L, 50_000L)
+            val safeFee = if (publicMatch) entryFee.coerceIn(0L, 50_000L) else 0L
             if (safeFee > 0L) {
                 val debit = adjustCoins(uid, -safeFee, countAsEarned = false)
                 if (debit.isFailure) return Result.failure(debit.exceptionOrNull() ?: IllegalStateException("Not enough coins."))
@@ -810,6 +810,9 @@ class LudoRepository(
                     ?: throw IllegalStateException("Room not found.")
                 check(match.hostUid == uid) { "Only the host can start the match." }
                 check(match.status == LudoMatch.STATUS_WAITING) { "Match already started." }
+                check(match.entryFee == 0L) {
+                    "Staked tables require real players — wait for all seats to fill."
+                }
                 val activeSeats = seatOrderFor(match.maxPlayers.toInt())
                 val newNames = match.seatNames.toMutableList()
                 val newTypes = match.seatTypes.toMutableList()

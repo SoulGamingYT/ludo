@@ -31,10 +31,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.CoinRewardSummary
 import com.example.data.LudoRepository
+import com.example.data.UiState
 import com.example.data.attemptAutoSignIn
 import com.example.data.isFirebaseConfigured
 import com.example.data.signOutGoogle
+import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGLSurfaceView
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
@@ -278,6 +281,8 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
     var isPawnAnimating by remember { mutableStateOf(false) }
     var isMuted by remember { mutableStateOf(false) }
     var bannerMessage by remember { mutableStateOf<String?>("Tap Roll Die or tap the 3D die!") }
+    var pendingRollBanner by remember { mutableStateOf<String?>(null) }
+    val seatSixDryStreaks = remember { IntArray(4) }
     var cameraResetTick by remember { mutableIntStateOf(0) }
 
     val soundAndHaptics = remember(context) { SoundAndHaptics(context) }
@@ -310,15 +315,22 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
         val state = gameState
         if (state.turnPhase == TurnPhase.FINISHED || isDiceAnimating || isPawnAnimating) return
         if (!forceFromBot && !canRollOffline(state)) return
+        val seat = state.currentTurn
+        val allInYard = (0 until 4).all { state.pawnStep(seat, it) == LudoBoardGeometry.STEP_YARD }
+        val rolled = LudoGameEngine.rollSmartDiceValue(
+            dryStreakForSeat = seatSixDryStreaks[seat],
+            allPawnsInYard = allInYard,
+        )
+        seatSixDryStreaks[seat] = if (rolled == 6) 0 else seatSixDryStreaks[seat] + 1
         val next = LudoGameEngine.applyRoll(
             state = state,
-            diceValue = Random.nextInt(1, 7),
+            diceValue = rolled,
             seed = Random.nextLong(1L, Long.MAX_VALUE),
         )
         isDiceAnimating = true
+        pendingRollBanner = next.eventMessage.takeIf { it.isNotBlank() }
         gameState = next
         syncOfflineRollIdx(next)
-        if (next.eventMessage.isNotBlank()) bannerMessage = next.eventMessage
     }
 
     fun triggerMove(pawnIndex: Int, rollIdx: Int = selectedRollIndex, forceFromBot: Boolean = false) {
@@ -361,7 +373,15 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
     DisposableEffect(glView) {
         renderer.onDieTapped = { glView.post { triggerRoll() } }
         renderer.onPawnTapped = { idx -> glView.post { triggerMove(idx) } }
-        renderer.onDiceAnimationFinished = { glView.post { isDiceAnimating = false } }
+        renderer.onDiceAnimationFinished = {
+            glView.post {
+                isDiceAnimating = false
+                pendingRollBanner?.let { msg ->
+                    pendingRollBanner = null
+                    bannerMessage = msg
+                }
+            }
+        }
         renderer.onMoveAnimationFinished = { glView.post { isPawnAnimating = false } }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -439,10 +459,20 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
             onResetCamera = { cameraResetTick += 1 },
             onToggleMute = { isMuted = !isMuted },
             onLeave = onExit,
+            rewardSummary = CoinRewardSummary(
+                won = gameState.winnerSeat == 0,
+                totalCoins = 0L,
+                prizePot = 0L,
+                baseReward = 0L,
+                captureBonus = 0L,
+                sourceLabel = "Offline CPU Match · No Coins",
+            ),
             onPlayAgain = {
                 scope.launch {
                     isDiceAnimating = false
                     isPawnAnimating = false
+                    pendingRollBanner = null
+                    seatSixDryStreaks.fill(0)
                     selectedRollIndex = 0
                     gameState = newOfflineState()
                     cameraResetTick += 1
@@ -494,6 +524,7 @@ private fun AuthenticatedLudoHost(
     val isClaimingDaily by viewModel.isClaimingDaily.collectAsStateWithLifecycle()
     val walletStatusMessage by viewModel.walletStatusMessage.collectAsStateWithLifecycle()
     val lastRewardSummary by viewModel.lastRewardSummary.collectAsStateWithLifecycle()
+    val coinRewardTick by viewModel.coinRewardTick.collectAsStateWithLifecycle()
     val preferredCount by viewModel.preferredPlayerCount.collectAsStateWithLifecycle()
     val selectedEntryFee by viewModel.selectedEntryFee.collectAsStateWithLifecycle()
     val selectedRules by viewModel.selectedRules.collectAsStateWithLifecycle()
@@ -543,6 +574,12 @@ private fun AuthenticatedLudoHost(
 
     LaunchedEffect(isMuted) {
         soundAndHaptics.isMuted = isMuted
+    }
+
+    LaunchedEffect(coinRewardTick) {
+        if (coinRewardTick > 0) {
+            soundAndHaptics.playCoinChime()
+        }
     }
 
     LaunchedEffect(cameraResetTick) {
@@ -629,6 +666,10 @@ private fun AuthenticatedLudoHost(
             }
 
             is AppScreen.Game -> {
+                val coins = (profileState as? UiState.Success)?.data?.coins
+                val pot = activeMatch?.let { m ->
+                    if (m.entryFee > 0L) m.entryFee * m.memberUids.size.coerceAtLeast(1) else 0L
+                } ?: 0L
                 GameHudOverlay(
                     state = gameState,
                     isOnline = activeScreen.isOnline,
@@ -650,6 +691,8 @@ private fun AuthenticatedLudoHost(
                     onLeave = viewModel::leaveCurrentScreen,
                     onPlayAgain = viewModel::playAgain,
                     rewardSummary = lastRewardSummary,
+                    playerCoins = coins,
+                    prizePot = pot,
                 )
             }
         }

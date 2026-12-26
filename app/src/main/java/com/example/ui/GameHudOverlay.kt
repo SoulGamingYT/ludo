@@ -2,6 +2,12 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +52,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -93,16 +102,34 @@ fun GameHudOverlay(
     onLeave: () -> Unit,
     onPlayAgain: () -> Unit,
     rewardSummary: CoinRewardSummary? = null,
+    playerCoins: Long? = null,
+    prizePot: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onLeave)
     val activeColor = ludoSeatColor(state.currentTurn)
     val targetPawns = state.rules.pawnsToWin
-    val usableIndices = if (canAct && state.pendingRolls.isNotEmpty()) {
+    // Hide the newly rolled die value until the 3D physics animation completes!
+    val visiblePendingRolls = if (isDiceAnimating && state.pendingRolls.isNotEmpty()) {
+        state.pendingRolls.dropLast(1)
+    } else {
+        state.pendingRolls
+    }
+    val usableIndices = if (!isDiceAnimating && canAct && visiblePendingRolls.isNotEmpty()) {
         LudoGameEngine.usableRollIndices(state, state.currentTurn).toSet()
     } else {
         emptySet()
     }
+    val infiniteTransition = rememberInfiniteTransition(label = "die_spin")
+    val dieSpinAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 650, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "die_spin_angle",
+    )
 
     Box(
         modifier = modifier
@@ -166,13 +193,15 @@ fun GameHudOverlay(
                             )
                             Text(
                                 text = when {
+                                    isDiceAnimating -> "${state.rules.mode.label.uppercase()} · ROLLING…"
+                                    isPawnAnimating -> "${state.rules.mode.label.uppercase()} · MOVING…"
                                     isOnline && !roomCode.isNullOrBlank() -> {
                                         "${state.rules.mode.label.uppercase()} · $roomCode"
                                     }
                                     state.seatTypes[state.currentTurn] == SeatType.BOT -> {
                                         "${state.rules.mode.label.uppercase()} · THINKING…"
                                     }
-                                    canRollNow && state.pendingRolls.isNotEmpty() -> {
+                                    canRollNow && visiblePendingRolls.isNotEmpty() -> {
                                         "ROLL AGAIN OR MOVE"
                                     }
                                     canRollNow -> "${state.rules.mode.label.uppercase()} · ROLL DIE"
@@ -276,9 +305,76 @@ fun GameHudOverlay(
                 }
             }
 
-            // Animated event banner (sixes, captures, loop around, home!)
+            // Compact VIP Gold Balance & Prize Pot strip
+            if (playerCoins != null || prizePot > 0L) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (playerCoins != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = VelvetSurface.copy(alpha = 0.88f),
+                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("hud_coins_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MonetizationOn,
+                                    contentDescription = "Your Gold Coins",
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = formatCoins(playerCoins),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChampagneGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                    if (playerCoins != null && prizePot > 0L) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    if (prizePot > 0L) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = BurnishedGold.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, ChampagneGold),
+                            modifier = Modifier.testTag("hud_prize_pot_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = "Prize Pot",
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "POT ${formatCoins(prizePot)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ChampagneGold,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Animated event banner (shown only after dice finishes rolling!)
             AnimatedVisibility(
-                visible = !bannerMessage.isNullOrBlank() && state.turnPhase != TurnPhase.FINISHED,
+                visible = !isDiceAnimating && !bannerMessage.isNullOrBlank() && state.turnPhase != TurnPhase.FINISHED,
                 enter = fadeIn() + slideInVertically { -it / 2 },
                 exit = fadeOut() + slideOutVertically { -it / 2 },
             ) {
@@ -312,8 +408,8 @@ fun GameHudOverlay(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Banked Dice Chips (lets players choose whether to spend 6 or another rolled value!)
-                if (state.pendingRolls.isNotEmpty()) {
+                // Banked Dice Chips (hides the latest value until the 3D physics animation settles!)
+                if (visiblePendingRolls.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = VelvetSurface.copy(alpha = 0.92f),
@@ -329,8 +425,8 @@ fun GameHudOverlay(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ChampagneGold,
                             )
-                            state.pendingRolls.forEachIndexed { idx, value ->
-                                val isSelected = idx == selectedRollIndex.coerceIn(0, state.pendingRolls.lastIndex)
+                            visiblePendingRolls.forEachIndexed { idx, value ->
+                                val isSelected = idx == selectedRollIndex.coerceIn(0, visiblePendingRolls.lastIndex)
                                 val isUsable = !canAct || idx in usableIndices
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -378,21 +474,25 @@ fun GameHudOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        val shownDie = state.pendingRolls.getOrNull(
-                            selectedRollIndex.coerceIn(0, (state.pendingRolls.size - 1).coerceAtLeast(0)),
-                        ) ?: state.lastDiceValue
+                        val shownDie = if (isDiceAnimating) {
+                            0
+                        } else {
+                            visiblePendingRolls.getOrNull(
+                                selectedRollIndex.coerceIn(0, (visiblePendingRolls.size - 1).coerceAtLeast(0)),
+                            ) ?: state.lastDiceValue
+                        }
 
-                        // Tactile Dice Value Badge
+                        // Tactile Dice Value Badge (never reveals number mid-roll!)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (shownDie > 0) Color(0xFFF6EFE0) else WalnutSurfaceElevated,
-                            border = BorderStroke(1.5.dp, BurnishedGold),
+                            color = if (!isDiceAnimating && shownDie > 0) Color(0xFFF6EFE0) else WalnutSurfaceElevated,
+                            border = BorderStroke(1.5.dp, if (isDiceAnimating) ChampagneGold else BurnishedGold),
                             modifier = Modifier
                                 .size(52.dp)
                                 .clickable(enabled = canRollNow, onClick = onRollDice),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                if (shownDie in 1..6) {
+                                if (!isDiceAnimating && shownDie in 1..6) {
                                     Text(
                                         text = shownDie.toString(),
                                         style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
@@ -405,9 +505,11 @@ fun GameHudOverlay(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Casino,
-                                        contentDescription = "Die",
+                                        contentDescription = if (isDiceAnimating) "Rolling die" else "Die",
                                         tint = ChampagneGold,
-                                        modifier = Modifier.size(26.dp),
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .rotate(if (isDiceAnimating) dieSpinAngle else 0f),
                                     )
                                 }
                             }
@@ -430,13 +532,13 @@ fun GameHudOverlay(
                                     Icon(Icons.Rounded.Casino, contentDescription = null)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (state.pendingRolls.isNotEmpty()) "Roll Again" else stringResource(R.string.roll_dice),
+                                        text = if (visiblePendingRolls.isNotEmpty()) "Roll Again" else stringResource(R.string.roll_dice),
                                         style = MaterialTheme.typography.titleMedium,
                                     )
                                 }
                             }
 
-                            canAct && (state.pendingRolls.isNotEmpty() || state.turnPhase == TurnPhase.MOVE) -> {
+                            canAct && (visiblePendingRolls.isNotEmpty() || state.turnPhase == TurnPhase.MOVE) -> {
                                 Button(
                                     onClick = onQuickMove,
                                     enabled = legalMovesCount == 1,
@@ -536,37 +638,89 @@ fun GameHudOverlay(
                             color = IvoryText,
                         )
                         if (rewardSummary != null && rewardSummary.totalCoins > 0L) {
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = BurnishedGold.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, ChampagneGold),
+                                shape = RoundedCornerShape(18.dp),
+                                color = WalnutSurfaceElevated,
+                                border = BorderStroke(1.2.dp, BurnishedGold.copy(alpha = 0.72f)),
+                                modifier = Modifier.fillMaxWidth().testTag("victory_reward_card"),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MonetizationOn,
-                                        contentDescription = "Gold Coins earned",
-                                        tint = ChampagneGold,
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                     Text(
-                                        text = "+${formatCoins(rewardSummary.totalCoins)} Gold Coins",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        text = rewardSummary.sourceLabel.uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = ChampagneGold,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                    VictoryRewardRow(
+                                        label = if (rewardSummary.won) "Match Win Bonus" else "Match Finish Bonus",
+                                        value = "+${formatCoins(rewardSummary.baseReward)}",
+                                    )
+                                    if (rewardSummary.captureBonus > 0L) {
+                                        val capLabel = if (rewardSummary.capturesCount > 0) {
+                                            "Captures (×${rewardSummary.capturesCount})"
+                                        } else {
+                                            "Capture Bonus"
+                                        }
+                                        VictoryRewardRow(
+                                            label = capLabel,
+                                            value = "+${formatCoins(rewardSummary.captureBonus)}",
+                                        )
+                                    }
+                                    if (rewardSummary.prizePot > 0L) {
+                                        VictoryRewardRow(
+                                            label = "Staked Prize Pot",
+                                            value = "+${formatCoins(rewardSummary.prizePot)}",
+                                        )
+                                    }
+                                    HorizontalDivider(color = GlassBorder)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MonetizationOn,
+                                                contentDescription = "Gold Coins earned",
+                                                tint = ChampagneGold,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = "Total Earned",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = IvoryText,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Text(
+                                            text = "+${formatCoins(rewardSummary.totalCoins)}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = ChampagneGold,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
-                            if (rewardSummary.prizePot > 0L) {
-                                Spacer(modifier = Modifier.height(6.dp))
+                        } else if (rewardSummary != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = WalnutSurfaceElevated,
+                                border = BorderStroke(1.dp, GlassBorder),
+                                modifier = Modifier.testTag("victory_no_reward_pill"),
+                            ) {
                                 Text(
-                                    text = "Includes ${formatCoins(rewardSummary.prizePot)} pooled prize pot",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = rewardSummary.sourceLabel,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MutedIvory,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                 )
                             }
                         }
@@ -595,5 +749,17 @@ fun GameHudOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VictoryRewardRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MutedIvory)
+        Text(value, style = MaterialTheme.typography.labelLarge, color = IvoryText, fontWeight = FontWeight.SemiBold)
     }
 }

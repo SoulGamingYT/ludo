@@ -32,8 +32,8 @@ class DicePhysicsEngine {
         private const val WALL_FRICTION = 0.36f
         private const val AIR_LINEAR_DAMPING = 0.9985f
         private const val AIR_ANGULAR_DAMPING = 0.9965f
-        private const val GROUND_LINEAR_DRAG = 0.985f
-        private const val GROUND_ANGULAR_DRAG = 0.976f
+        private const val GROUND_LINEAR_DRAG = 0.980f
+        private const val GROUND_ANGULAR_DRAG = 0.970f
         private const val SUBSTEP = 1f / 140f
         private const val SOLVER_ITERATIONS = 2
         private const val BOUNCE_SOUND_COOLDOWN = 0.045f
@@ -152,12 +152,12 @@ class DicePhysicsEngine {
         var v = toss.startVel
         var w = toss.startAngVel
         var drySettle = 0f
-        for (i in 0 until 420) {
+        for (i in 0 until 320) {
             val res = stepRigidBody(p, q, v, w, SUBSTEP)
             p = res.pos; q = res.quat; v = res.vel; w = res.angVel
-            if (p.y <= HALF_SIZE + 0.08f && v.length() < 0.30f && w.length() < 0.62f) {
+            if (p.y <= HALF_SIZE + 0.08f && v.length() < 0.34f && w.length() < 0.72f) {
                 drySettle += SUBSTEP
-                if (drySettle > 0.22f) break
+                if (drySettle > 0.16f) break
             } else {
                 drySettle = 0f
             }
@@ -196,10 +196,10 @@ class DicePhysicsEngine {
             if (res.impactSpeed > maxImpact) maxImpact = res.impactSpeed
             accumulator -= SUBSTEP
 
-            val slow = position.y <= HALF_SIZE + 0.08f && linearVel.length() < 0.32f && angularVel.length() < 0.66f
+            val slow = position.y <= HALF_SIZE + 0.08f && linearVel.length() < 0.34f && angularVel.length() < 0.72f
             if (slow) settleTimer += SUBSTEP else settleTimer = 0f
 
-            if (settleTimer > 0.22f || rollElapsed > 2.65f) {
+            if (settleTimer > 0.16f || rollElapsed > 1.95f) {
                 snapFlatToNearestFace()
                 isRolling = false
                 if (!hasReportedFinalSettleClick) {

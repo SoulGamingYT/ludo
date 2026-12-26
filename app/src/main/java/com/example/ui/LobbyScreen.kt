@@ -717,13 +717,13 @@ fun LobbyScreen(
             initialRules = selectedRules,
             title = "Create Private Room",
             confirmLabel = "Create Room",
-            showEntryFee = true,
-            initialEntryFee = selectedEntryFee,
+            showEntryFee = false,
+            initialEntryFee = 0L,
             playerCount = preferredPlayerCount,
             onDismiss = { showHostRulesDialog = false },
-            onConfirm = { roomRules, entryFee ->
+            onConfirm = { roomRules, _ ->
                 showHostRulesDialog = false
-                onCreatePrivateRoom(roomRules, entryFee)
+                onCreatePrivateRoom(roomRules, 0L)
             },
         )
     }

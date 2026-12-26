@@ -37,6 +37,28 @@ class LudoRenderer(
     private lateinit var particleMesh: GlMesh
     private lateinit var charMeshes: CharacterMeshSet
 
+    // VIP Mansion / Parlor surroundings meshes
+    private lateinit var tableApronMesh: GlMesh
+    private lateinit var tableTrimXMesh: GlMesh
+    private lateinit var tableTrimZMesh: GlMesh
+    private lateinit var tablePedestalMesh: GlMesh
+    private lateinit var parlorFloorMesh: GlMesh
+    private lateinit var velvetRugMesh: GlMesh
+    private lateinit var rugTrimXMesh: GlMesh
+    private lateinit var rugTrimZMesh: GlMesh
+    private lateinit var wallXMesh: GlMesh
+    private lateinit var wallZMesh: GlMesh
+    private lateinit var wainscotXMesh: GlMesh
+    private lateinit var wainscotZMesh: GlMesh
+    private lateinit var moldingXMesh: GlMesh
+    private lateinit var moldingZMesh: GlMesh
+    private lateinit var cornerPillarMesh: GlMesh
+    private lateinit var pillarCapMesh: GlMesh
+    private lateinit var sconceBackMesh: GlMesh
+    private lateinit var sconceShadeMesh: GlMesh
+    private lateinit var accentPedestalMesh: GlMesh
+    private lateinit var accentCapMesh: GlMesh
+
     // Textures
     private var boardTexId = 0
     private var diceTexId = 0
@@ -138,6 +160,15 @@ class LudoRenderer(
     private val goldRgb = floatArrayOf(0.94f, 0.76f, 0.32f, 1f)
     private val whiteRgb = floatArrayOf(1f, 1f, 1f, 1f)
     private val walnutTint = floatArrayOf(0.88f, 0.76f, 0.66f, 1f)
+    private val espressoTint = floatArrayOf(0.24f, 0.16f, 0.13f, 1f)
+    private val parlorWallRgba = floatArrayOf(0.24f, 0.11f, 0.13f, 1f) // Deep royal burgundy velvet walls
+    private val wainscotTint = floatArrayOf(0.36f, 0.23f, 0.17f, 1f)
+    private val velvetCarpetRgba = floatArrayOf(0.08f, 0.28f, 0.21f, 1f) // Classic emerald casino baize rug
+    private val tableFeltRgba = floatArrayOf(0.11f, 0.29f, 0.22f, 1f)
+    private val warmBrassRgba = floatArrayOf(0.90f, 0.71f, 0.28f, 1f)
+    private val sconceGlowRgba = floatArrayOf(1.0f, 0.86f, 0.56f, 1f)
+    private val pillarDarkRgba = floatArrayOf(0.28f, 0.18f, 0.14f, 1f)
+    private val ambientMoteRgba = floatArrayOf(1.0f, 0.88f, 0.55f, 1f)
 
     init {
         dicePhysics.placeRest(Vec3(0f, DicePhysicsEngine.HALF_SIZE, 0f), 6)
@@ -274,7 +305,7 @@ class LudoRenderer(
 
     fun zoomBy(scaleFactor: Float) {
         if (autoOrbit) return
-        targetDistance = (targetDistance / scaleFactor).coerceIn(13.5f, 39f)
+        targetDistance = (targetDistance / scaleFactor).coerceIn(13.5f, 30.5f)
     }
 
     fun handleTap(screenX: Float, screenY: Float) {
@@ -328,7 +359,7 @@ class LudoRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.055f, 0.048f, 0.075f, 1f)
+        GLES20.glClearColor(0.082f, 0.052f, 0.045f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthFunc(GLES20.GL_LEQUAL)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
@@ -339,7 +370,7 @@ class LudoRenderer(
 
         // Procedural geometry
         boardSurfaceMesh = MeshBuilder.buildPlaneQuad(LudoBoardGeometry.BOARD_HALF, LudoBoardGeometry.BOARD_HALF, 1f)
-        tableMesh = MeshBuilder.buildPlaneQuad(42f, 42f, 10f)
+        tableMesh = MeshBuilder.buildPlaneQuad(14.5f, 14.5f, 4f)
         val outer = LudoBoardGeometry.OUTER_HALF
         val inner = LudoBoardGeometry.BOARD_HALF
         val railW = outer - inner
@@ -354,6 +385,28 @@ class LudoRenderer(
         quadUnitMesh = MeshBuilder.buildPlaneQuad(0.5f, 0.5f, 1f)
         particleMesh = MeshBuilder.buildBoxMesh(1f, 1f, 1f, 1f)
         charMeshes = CharacterMeshSet()
+
+        // VIP Mansion / Casino Parlor architecture meshes
+        tableApronMesh = MeshBuilder.buildBoxMesh(29.2f, 0.85f, 29.2f, 5f)
+        tableTrimXMesh = MeshBuilder.buildBoxMesh(29.6f, 0.22f, 0.34f, 1f)
+        tableTrimZMesh = MeshBuilder.buildBoxMesh(0.34f, 0.22f, 29.6f, 1f)
+        tablePedestalMesh = MeshBuilder.buildBoxMesh(12.5f, 3.0f, 12.5f, 2f)
+        parlorFloorMesh = MeshBuilder.buildPlaneQuad(38f, 38f, 10f)
+        velvetRugMesh = MeshBuilder.buildPlaneQuad(21.5f, 21.5f, 1f)
+        rugTrimXMesh = MeshBuilder.buildBoxMesh(43.2f, 0.05f, 0.55f, 1f)
+        rugTrimZMesh = MeshBuilder.buildBoxMesh(0.55f, 0.05f, 43.2f, 1f)
+        wallXMesh = MeshBuilder.buildBoxMesh(74f, 22f, 1.0f, 1f)
+        wallZMesh = MeshBuilder.buildBoxMesh(1.0f, 22f, 74f, 1f)
+        wainscotXMesh = MeshBuilder.buildBoxMesh(72f, 7.6f, 0.7f, 6f)
+        wainscotZMesh = MeshBuilder.buildBoxMesh(0.7f, 7.6f, 72f, 6f)
+        moldingXMesh = MeshBuilder.buildBoxMesh(72f, 0.38f, 0.95f, 1f)
+        moldingZMesh = MeshBuilder.buildBoxMesh(0.95f, 0.38f, 72f, 1f)
+        cornerPillarMesh = MeshBuilder.buildBoxMesh(2.8f, 22f, 2.8f, 2f)
+        pillarCapMesh = MeshBuilder.buildBoxMesh(3.4f, 0.65f, 3.4f, 1f)
+        sconceBackMesh = MeshBuilder.buildBoxMesh(1.1f, 2.2f, 0.5f, 1f)
+        sconceShadeMesh = MeshBuilder.buildBoxMesh(0.9f, 1.15f, 0.9f, 1f)
+        accentPedestalMesh = MeshBuilder.buildBoxMesh(2.4f, 6.2f, 2.4f, 1f)
+        accentCapMesh = MeshBuilder.buildBoxMesh(2.85f, 0.36f, 2.85f, 1f)
 
         // Procedural textures
         boardTexId = uploadTexture(BoardTextureGenerator.createBoardTexture(), repeat = false)
@@ -395,13 +448,8 @@ class LudoRenderer(
         val eyeZ = cos(camYaw) * cos(camPitch) * camDistance
         GLES20.glUniform3f(uCamPos, eyeX, eyeY, eyeZ)
 
-        // Table surface under board
-        drawLitTextured(
-            tableMesh, walnutTexId,
-            translation = Vec3(0f, -0.68f, 0f),
-            tint = floatArrayOf(0.32f, 0.25f, 0.22f, 1f),
-            specular = 0.14f, shininess = 12f,
-        )
+        // VIP Mansion / Casino Parlor room, velvet carpet, wainscot walls, pillars & glowing brass sconces
+        drawMansionRoom()
 
         // Carved walnut plinth + raised outer rim walls + brass trim
         drawWalnutBoardFrame()
@@ -537,6 +585,100 @@ class LudoRenderer(
         }
     }
 
+    private fun drawMansionRoom() {
+        // 1. Parlor hardwood floor + emerald velvet casino carpet + gold inlay border
+        drawLitTextured(parlorFloorMesh, walnutTexId, Vec3(0f, -3.82f, 0f), espressoTint, 0.16f, 10f)
+        drawLitColor(velvetRugMesh, Vec3(0f, -3.76f, 0f), velvetCarpetRgba, 0.06f, 8f)
+        drawLitColor(rugTrimXMesh, Vec3(0f, -3.74f, -21.5f), warmBrassRgba, 0.85f, 52f, emissive = 0.05f)
+        drawLitColor(rugTrimXMesh, Vec3(0f, -3.74f, 21.5f), warmBrassRgba, 0.85f, 52f, emissive = 0.05f)
+        drawLitColor(rugTrimZMesh, Vec3(-21.5f, -3.74f, 0f), warmBrassRgba, 0.85f, 52f, emissive = 0.05f)
+        drawLitColor(rugTrimZMesh, Vec3(21.5f, -3.74f, 0f), warmBrassRgba, 0.85f, 52f, emissive = 0.05f)
+
+        // 2. Luxury VIP gaming table pedestal, carved mahogany apron, brass lip & emerald felt top
+        drawLitTextured(tablePedestalMesh, walnutTexId, Vec3(0f, -2.3f, 0f), espressoTint, 0.22f, 16f)
+        drawLitTextured(tableApronMesh, walnutTexId, Vec3(0f, -1.12f, 0f), wainscotTint, 0.30f, 24f)
+        drawLitColor(tableTrimXMesh, Vec3(0f, -0.74f, -14.65f), warmBrassRgba, 0.92f, 64f, emissive = 0.06f)
+        drawLitColor(tableTrimXMesh, Vec3(0f, -0.74f, 14.65f), warmBrassRgba, 0.92f, 64f, emissive = 0.06f)
+        drawLitColor(tableTrimZMesh, Vec3(-14.65f, -0.74f, 0f), warmBrassRgba, 0.92f, 64f, emissive = 0.06f)
+        drawLitColor(tableTrimZMesh, Vec3(14.65f, -0.74f, 0f), warmBrassRgba, 0.92f, 64f, emissive = 0.06f)
+        drawLitTextured(tableMesh, walnutTexId, Vec3(0f, -0.68f, 0f), tableFeltRgba, 0.14f, 14f)
+
+        // 3. Four royal burgundy mansion walls with dark walnut wainscoting & gold moldings
+        val wallDist = 36.2f
+        val wainDist = 35.4f
+        drawLitColor(wallXMesh, Vec3(0f, 7.0f, -wallDist), parlorWallRgba, 0.08f, 8f)
+        drawLitColor(wallXMesh, Vec3(0f, 7.0f, wallDist), parlorWallRgba, 0.08f, 8f)
+        drawLitColor(wallZMesh, Vec3(-wallDist, 7.0f, 0f), parlorWallRgba, 0.08f, 8f)
+        drawLitColor(wallZMesh, Vec3(wallDist, 7.0f, 0f), parlorWallRgba, 0.08f, 8f)
+
+        drawLitTextured(wainscotXMesh, walnutTexId, Vec3(0f, 0.0f, -wainDist), wainscotTint, 0.24f, 18f)
+        drawLitTextured(wainscotXMesh, walnutTexId, Vec3(0f, 0.0f, wainDist), wainscotTint, 0.24f, 18f)
+        drawLitTextured(wainscotZMesh, walnutTexId, Vec3(-wainDist, 0.0f, 0f), wainscotTint, 0.24f, 18f)
+        drawLitTextured(wainscotZMesh, walnutTexId, Vec3(wainDist, 0.0f, 0f), wainscotTint, 0.24f, 18f)
+
+        // Gold dado chair rail & upper crown molding
+        val railHeights = floatArrayOf(3.9f, 14.5f)
+        for (h in railHeights) {
+            drawLitColor(moldingXMesh, Vec3(0f, h, -wainDist + 0.15f), warmBrassRgba, 0.90f, 56f, emissive = 0.06f)
+            drawLitColor(moldingXMesh, Vec3(0f, h, wainDist - 0.15f), warmBrassRgba, 0.90f, 56f, emissive = 0.06f)
+            drawLitColor(moldingZMesh, Vec3(-wainDist + 0.15f, h, 0f), warmBrassRgba, 0.90f, 56f, emissive = 0.06f)
+            drawLitColor(moldingZMesh, Vec3(wainDist - 0.15f, h, 0f), warmBrassRgba, 0.90f, 56f, emissive = 0.06f)
+        }
+
+        // 4. Corner mahogany pillars with gleaming brass capitals & bases
+        val pillarPos = 34.4f
+        val corners = arrayOf(-1f to -1f, 1f to -1f, 1f to 1f, -1f to 1f)
+        for ((sx, sz) in corners) {
+            drawLitTextured(cornerPillarMesh, walnutTexId, Vec3(sx * pillarPos, 7.0f, sz * pillarPos), pillarDarkRgba, 0.28f, 20f)
+            drawLitColor(pillarCapMesh, Vec3(sx * pillarPos, 3.9f, sz * pillarPos), warmBrassRgba, 0.92f, 64f, emissive = 0.05f)
+            drawLitColor(pillarCapMesh, Vec3(sx * pillarPos, 14.2f, sz * pillarPos), warmBrassRgba, 0.92f, 64f, emissive = 0.05f)
+            drawLitColor(pillarCapMesh, Vec3(sx * pillarPos, -3.48f, sz * pillarPos), warmBrassRgba, 0.85f, 50f)
+        }
+
+        // 5. Four glowing brass wall sconces per pair of opposing walls (warm chandelier ambience)
+        val sconceOffsets = floatArrayOf(-14.5f, 14.5f)
+        val sconceY = 7.4f
+        val wallSconceD = 35.1f
+        for (off in sconceOffsets) {
+            // North & South walls
+            for (dir in floatArrayOf(-1f, 1f)) {
+                val z = dir * wallSconceD
+                drawLitColor(sconceBackMesh, Vec3(off, sconceY, z), warmBrassRgba, 0.94f, 68f)
+                drawLitColor(sconceShadeMesh, Vec3(off, sconceY + 0.55f, z - dir * 0.45f), sconceGlowRgba, 0.5f, 20f, emissive = 0.88f)
+            }
+            // West & East walls
+            for (dir in floatArrayOf(-1f, 1f)) {
+                val x = dir * wallSconceD
+                Matrix.setIdentityM(modelMatrix, 0)
+                Matrix.translateM(modelMatrix, 0, x, sconceY, off)
+                Matrix.rotateM(modelMatrix, 0, 90f, 0f, 1f, 0f)
+                drawLitColorMatrix(sconceBackMesh, warmBrassRgba, 0.94f, 68f)
+                drawLitColor(sconceShadeMesh, Vec3(x - dir * 0.45f, sconceY + 0.55f, off), sconceGlowRgba, 0.5f, 20f, emissive = 0.88f)
+            }
+        }
+
+        // 6. Four luxury parlor accent pedestals flanking the velvet rug
+        val pedDist = 21.8f
+        for ((sx, sz) in corners) {
+            drawLitTextured(accentPedestalMesh, walnutTexId, Vec3(sx * pedDist, -0.7f, sz * pedDist), pillarDarkRgba, 0.25f, 18f)
+            drawLitColor(accentCapMesh, Vec3(sx * pedDist, 2.52f, sz * pedDist), warmBrassRgba, 0.94f, 66f, emissive = 0.08f)
+            drawLitColor(sconceShadeMesh, Vec3(sx * pedDist, 3.25f, sz * pedDist), sconceGlowRgba, 0.6f, 24f, emissive = 0.72f)
+        }
+
+        // 7. Gentle floating golden chandelier dust motes above the parlor table
+        for (i in 0 until 12) {
+            val angle = elapsedSec * 0.14f + i * (2f * PI.toFloat() / 12f)
+            val rad = 11.5f + (i % 3) * 3.8f
+            val my = 2.6f + sin(elapsedSec * 0.9f + i * 1.3f) * 1.4f + (i % 2) * 1.8f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, cos(angle) * rad, my, sin(angle) * rad)
+            Matrix.rotateM(modelMatrix, 0, elapsedSec * 28f + i * 25f, 1f, 0.5f, 0.2f)
+            val moteSize = 0.09f + (i % 2) * 0.04f
+            Matrix.scaleM(modelMatrix, 0, moteSize, moteSize, moteSize)
+            drawLitColorMatrix(particleMesh, ambientMoteRgba, 0.8f, 40f, emissive = 0.85f)
+        }
+    }
+
     private fun drawWalnutBoardFrame() {
         val outer = LudoBoardGeometry.OUTER_HALF
         val inner = LudoBoardGeometry.BOARD_HALF
@@ -551,10 +693,10 @@ class LudoRenderer(
         drawLitTextured(railZMesh, walnutTexId, Vec3(midRail, 0.14f, 0f), walnutTint, 0.32f, 24f)
 
         // Brass perimeter inlay strips
-        drawLitColor(brassTrimXMesh, Vec3(0f, 0.355f, -outer + 0.08f), goldRgb, 0.95f, 70f)
-        drawLitColor(brassTrimXMesh, Vec3(0f, 0.355f, outer - 0.08f), goldRgb, 0.95f, 70f)
-        drawLitColor(brassTrimZMesh, Vec3(-outer + 0.08f, 0.355f, 0f), goldRgb, 0.95f, 70f)
-        drawLitColor(brassTrimZMesh, Vec3(outer - 0.08f, 0.355f, 0f), goldRgb, 0.95f, 70f)
+        drawLitColor(brassTrimXMesh, Vec3(0f, 0.355f, -outer + 0.08f), goldRgb, 0.95f, 70f, emissive = 0.06f)
+        drawLitColor(brassTrimXMesh, Vec3(0f, 0.355f, outer - 0.08f), goldRgb, 0.95f, 70f, emissive = 0.06f)
+        drawLitColor(brassTrimZMesh, Vec3(-outer + 0.08f, 0.355f, 0f), goldRgb, 0.95f, 70f, emissive = 0.06f)
+        drawLitColor(brassTrimZMesh, Vec3(outer - 0.08f, 0.355f, 0f), goldRgb, 0.95f, 70f, emissive = 0.06f)
     }
 
     private fun drawSeatedCharacters() {
@@ -939,8 +1081,8 @@ class LudoRenderer(
     private fun updateCamera(dt: Float) {
         if (autoOrbit) {
             targetYaw += dt * 0.16f
-            targetPitch = 0.78f + sin(elapsedSec * 0.38f) * 0.07f
-            targetDistance = 28.2f
+            targetPitch = 0.72f + sin(elapsedSec * 0.38f) * 0.06f
+            targetDistance = 27.6f
         }
         val smooth = (7.5f * dt).coerceAtMost(1f)
         camYaw += (targetYaw - camYaw) * smooth
@@ -1090,6 +1232,7 @@ class LudoRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uUseTexture"), 1f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uSpecular"), specular)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uShininess"), shininess)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uEmissive"), 0f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(litProgram, "uTex"), 0)
@@ -1102,10 +1245,11 @@ class LudoRenderer(
         color: FloatArray,
         specular: Float,
         shininess: Float,
+        emissive: Float = 0f,
     ) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, translation.x, translation.y, translation.z)
-        drawLitColorMatrix(mesh, color, specular, shininess)
+        drawLitColorMatrix(mesh, color, specular, shininess, emissive)
     }
 
     private fun drawLitColorMatrix(
@@ -1113,6 +1257,7 @@ class LudoRenderer(
         color: FloatArray,
         specular: Float,
         shininess: Float,
+        emissive: Float = 0f,
     ) {
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(litProgram, "uMVP"), 1, false, mvpMatrix, 0)
@@ -1121,6 +1266,7 @@ class LudoRenderer(
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uUseTexture"), 0f)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uSpecular"), specular)
         GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uShininess"), shininess)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(litProgram, "uEmissive"), emissive)
         bindAndDrawMesh(litProgram, mesh)
     }
 
@@ -1234,6 +1380,7 @@ class LudoRenderer(
             uniform float uUseTexture;
             uniform float uSpecular;
             uniform float uShininess;
+            uniform float uEmissive;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
             varying vec2 vUv;
@@ -1245,20 +1392,30 @@ class LudoRenderer(
                 vec3 H = normalize(L + V);
 
                 float diff = max(dot(N, L), 0.0);
-                // Cool subtle fill light opposite the key light
+                // Warm chandelier radial spotlight centered directly over the Ludo board
+                float radialDist = length(vWorldPos.xz);
+                float spotlight = clamp(1.18 - radialDist * 0.022, 0.42, 1.18);
+                // Soft fill light opposite the key light
                 vec3 fillL = normalize(vec3(-0.55, 0.45, -0.5));
-                float fill = max(dot(N, fillL), 0.0) * 0.24;
-                // Warm rim light for porcelain/gloss pop
-                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.22;
+                float fill = max(dot(N, fillL), 0.0) * 0.28;
+                // Warm rim light for porcelain/brass pop
+                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.24;
                 float spec = pow(max(dot(N, H), 0.0), uShininess) * uSpecular * diff;
 
-                vec3 ambient = baseCol.rgb * vec3(0.32, 0.30, 0.34);
-                vec3 keyColor = vec3(1.0, 0.96, 0.88);
+                vec3 ambient = baseCol.rgb * vec3(0.36, 0.29, 0.26);
+                vec3 keyColor = vec3(1.0, 0.94, 0.80);
                 vec3 col = ambient
-                    + baseCol.rgb * keyColor * diff * 0.84
-                    + baseCol.rgb * vec3(0.76, 0.82, 0.98) * fill
-                    + keyColor * spec
-                    + baseCol.rgb * rim * 0.65;
+                    + baseCol.rgb * keyColor * diff * 0.86 * spotlight
+                    + baseCol.rgb * vec3(0.95, 0.78, 0.62) * fill
+                    + keyColor * spec * spotlight
+                    + baseCol.rgb * rim * 0.62
+                    + baseCol.rgb * uEmissive;
+
+                // Subtle warm parlor distance fog blending far mansion corners gracefully
+                float camDist = length(uCamPos - vWorldPos);
+                float fog = clamp((camDist - 36.0) / 48.0, 0.0, 0.58);
+                vec3 fogColor = vec3(0.11, 0.064, 0.052);
+                col = mix(col, fogColor * (1.0 - uEmissive * 0.7) + baseCol.rgb * uEmissive * 0.7, fog);
 
                 gl_FragColor = vec4(col, baseCol.a);
             }

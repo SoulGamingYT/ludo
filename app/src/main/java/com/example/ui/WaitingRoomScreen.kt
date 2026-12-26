@@ -265,7 +265,8 @@ fun WaitingRoomScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    if (isHost) {
+                    val isStakedTable = (match?.entryFee ?: 0L) > 0L
+                    if (isHost && !isStakedTable) {
                         val ready = (match?.memberUids?.size ?: 0) >= 2
                         Button(
                             onClick = onStartWithBots,

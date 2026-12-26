@@ -17,10 +17,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,15 +177,22 @@ fun WalletDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("How to Earn Coins", style = MaterialTheme.typography.labelLarge, color = IvoryText)
-                        RewardRateRow(Icons.Rounded.EmojiEvents, "Win a Match", "+${formatCoins(economy.winRewardCoins)}")
-                        RewardRateRow(Icons.Rounded.Whatshot, "Per Pawn Capture", "+${formatCoins(economy.captureRewardCoins)}")
-                        RewardRateRow(Icons.Rounded.SportsEsports, "Finish a Match", "+${formatCoins(economy.participationRewardCoins)}")
-                        Text(
-                            text = "Play staked rooms to win the full entry-fee prize pot!",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedIvory,
-                        )
+                        Text("Match Rewards & Rules", style = MaterialTheme.typography.labelLarge, color = ChampagneGold)
+                        RewardRateRow(Icons.Rounded.EmojiEvents, "Win Staked Match", "+${formatCoins(economy.winRewardCoins)} + Pot")
+                        RewardRateRow(Icons.Rounded.Whatshot, "Per Capture (Staked Match)", "+${formatCoins(economy.captureRewardCoins)}")
+                        RewardRateRow(Icons.Rounded.SportsEsports, "Finish Staked Match", "+${formatCoins(economy.participationRewardCoins)}")
+                        HorizontalDivider(color = GlassBorder.copy(alpha = 0.6f))
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MutedIvory, modifier = Modifier.size(14.dp).padding(top = 2.dp))
+                            Text(
+                                text = "Only staked public tables award Gold Coins. Free tables, private rooms, and CPU/local matches give no coin rewards.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedIvory,
+                            )
+                        }
                     }
                 }
             }

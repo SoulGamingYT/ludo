@@ -221,14 +221,14 @@ fun MatchRulesDialog(
                         )
                     } else {
                         Text(
-                            text = "Free friendly table · standard match rewards",
+                            text = "Free friendly table · no Gold Coin rewards",
                             style = MaterialTheme.typography.labelSmall,
                             color = MutedIvory,
                         )
                     }
                 } else {
                     Text(
-                        text = "Entry stakes apply only to online matches — offline play is free.",
+                        text = "Private & offline rooms are free (no Gold Coin stake).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MutedIvory,
                     )
