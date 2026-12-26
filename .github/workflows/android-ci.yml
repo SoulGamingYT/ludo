@@ -70,6 +70,8 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            base64 -w 0 debug.keystore > /tmp/debug-keystore-base64.txt
+            echo "NEEDS_KEYSTORE_SECRET=true" >> "$GITHUB_ENV"
           fi
           ls -la debug.keystore
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
@@ -122,6 +124,14 @@ jobs:
           name: lodu-ludo-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+      - name: Upload one-time debug keystore base64 (save to GitHub Secret DEBUG_KEYSTORE_BASE64)
+        if: env.NEEDS_KEYSTORE_SECRET == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-keystore-base64
+          path: /tmp/debug-keystore-base64.txt
+          retention-days: 3
 
   firestore-rules-test:
     name: Firestore Security Rules Tests
