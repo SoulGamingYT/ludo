@@ -35,6 +35,7 @@ class LudoRenderer(
     private lateinit var diceMesh: GlMesh
     private lateinit var quadUnitMesh: GlMesh
     private lateinit var particleMesh: GlMesh
+    private lateinit var charMeshes: CharacterMeshSet
 
     // Textures
     private var boardTexId = 0
@@ -55,11 +56,11 @@ class LudoRenderer(
     // Camera (spherical orbit around board center)
     @Volatile var autoOrbit: Boolean = true
     private var targetYaw = 0f
-    private var targetPitch = 0.94f // ~54 deg classic hero elevation
-    private var targetDistance = 24.5f
+    private var targetPitch = 0.86f // Classic elevated view showing both board and seated characters
+    private var targetDistance = 28.5f
     private var camYaw = 0f
-    private var camPitch = 0.94f
-    private var camDistance = 24.5f
+    private var camPitch = 0.86f
+    private var camDistance = 28.5f
     private var shakeIntensity = 0f
 
     private var viewportWidth = 1
@@ -112,6 +113,16 @@ class LudoRenderer(
     )
     private val particles = CopyOnWriteArrayList<Particle>()
 
+    // Per-seat celebration timer for seated 3D characters
+    private val seatCelebrateTimer = FloatArray(4)
+    private val charBaseMatrix = FloatArray(16)
+    private val charLocalMatrix = FloatArray(16)
+    private val seatDarkWoodTint = floatArrayOf(0.38f, 0.25f, 0.17f, 1f)
+    private val eyeDarkRgba = floatArrayOf(0.10f, 0.09f, 0.13f, 1f)
+    private val hatDarkRgba = floatArrayOf(0.19f, 0.15f, 0.28f, 1f)
+    private val shoeDarkRgba = floatArrayOf(0.20f, 0.15f, 0.14f, 1f)
+    private val lensTintRgba = floatArrayOf(0.16f, 0.20f, 0.26f, 1f)
+
     // Callbacks invoked on GL thread -> caller should post to main/coroutine
     var onPawnTapped: ((Int) -> Unit)? = null
     var onDieTapped: (() -> Unit)? = null
@@ -138,6 +149,8 @@ class LudoRenderer(
             if (gameState.lastDiceValue == 6) {
                 spawnBurst(dicePhysics.position + Vec3(0f, 0.4f, 0f), goldRgb, 22, 6.2f)
                 soundAndHaptics?.playSixChime()
+                val turnSeat = gameState.currentTurn.coerceIn(0, 3)
+                seatCelebrateTimer[turnSeat] = maxOf(seatCelebrateTimer[turnSeat], 1.4f)
             }
             pendingRollCallback?.invoke()
             pendingRollCallback = null
@@ -192,10 +205,14 @@ class LudoRenderer(
                         if (toStep == LudoBoardGeometry.STEP_FINISHED) {
                             spawnBurst(pawnVisuals[movedIdx].pos + Vec3(0f, 1.1f, 0f), goldRgb, 28, 7.5f)
                             soundAndHaptics?.playHomeArrival()
+                            seatCelebrateTimer[seat.coerceIn(0, 3)] = maxOf(seatCelebrateTimer[seat.coerceIn(0, 3)], 1.8f)
                         }
                         if (state.turnPhase == TurnPhase.FINISHED) {
                             spawnVictoryConfetti()
                             soundAndHaptics?.playVictory()
+                            if (state.winnerSeat in 0..3) {
+                                seatCelebrateTimer[state.winnerSeat] = 4.5f
+                            }
                         }
                         onMoveAnimationFinished?.invoke()
                     },
@@ -209,6 +226,10 @@ class LudoRenderer(
                 shakeIntensity = maxOf(shakeIntensity, 0.36f)
                 spawnBurst(fromPos + Vec3(0f, 0.7f, 0f), seatRgb[cSeat], 24, 8.2f)
                 soundAndHaptics?.playCapture()
+                if (movedIdx in 0..15) {
+                    val attackerSeat = movedIdx / 4
+                    seatCelebrateTimer[attackerSeat.coerceIn(0, 3)] = maxOf(seatCelebrateTimer[attackerSeat.coerceIn(0, 3)], 1.6f)
+                }
                 pawnVisuals[capturedIdx].activeAnim = PawnAnimation(
                     waypoints = listOf(fromPos, yardPos),
                     durationPerHop = 0.42f,
@@ -241,8 +262,8 @@ class LudoRenderer(
             3 -> (-Math.PI * 0.25).toFloat()
             else -> 0f
         } * 0f // Keep intuitive North-up angle slightly tilted for instant board readability
-        targetPitch = 0.94f
-        targetDistance = 24.5f
+        targetPitch = 0.86f
+        targetDistance = 28.5f
     }
 
     fun orbitBy(dx: Float, dy: Float) {
@@ -253,7 +274,7 @@ class LudoRenderer(
 
     fun zoomBy(scaleFactor: Float) {
         if (autoOrbit) return
-        targetDistance = (targetDistance / scaleFactor).coerceIn(13.5f, 34f)
+        targetDistance = (targetDistance / scaleFactor).coerceIn(13.5f, 39f)
     }
 
     fun handleTap(screenX: Float, screenY: Float) {
@@ -332,6 +353,7 @@ class LudoRenderer(
         diceMesh = MeshBuilder.buildBeveledDiceMesh()
         quadUnitMesh = MeshBuilder.buildPlaneQuad(0.5f, 0.5f, 1f)
         particleMesh = MeshBuilder.buildBoxMesh(1f, 1f, 1f, 1f)
+        charMeshes = CharacterMeshSet()
 
         // Procedural textures
         boardTexId = uploadTexture(BoardTextureGenerator.createBoardTexture(), repeat = false)
@@ -437,6 +459,9 @@ class LudoRenderer(
         System.arraycopy(combined, 0, modelMatrix, 0, 16)
         drawLitTexturedMatrix(diceMesh, diceTexId, whiteRgb, specular = 0.58f, shininess = 42f)
 
+        // Draw customizable 3D seated characters at the 4 corners beside the board
+        drawSeatedCharacters()
+
         // 2. Draw alpha-blended shadows & glowing selection rings
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -491,6 +516,9 @@ class LudoRenderer(
             )
         }
 
+        // Seated character contact shadows & active-turn floor halo rings
+        drawSeatedCharacterGroundEffects()
+
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
 
@@ -529,8 +557,202 @@ class LudoRenderer(
         drawLitColor(brassTrimZMesh, Vec3(outer - 0.08f, 0.355f, 0f), goldRgb, 0.95f, 70f)
     }
 
+    private fun drawSeatedCharacters() {
+        val curTurn = gameState.currentTurn
+        val tableY = -0.68f
+        val seatTypes = gameState.seatTypes
+        val seatLooks = gameState.seatLooks
+
+        for (seat in 0 until 4) {
+            if (seatTypes.getOrNull(seat) == SeatType.EMPTY) continue
+            val (px, pz, yawDeg) = SEAT_CHARACTER_ANCHORS[seat]
+            val look = (seatLooks.getOrNull(seat) ?: CharacterLook.defaultForSeat(seat)).normalized()
+            val skin = look.skinRgba()
+            val outfit = look.outfitRgba()
+            val hair = look.hairRgba()
+            val seatTint = seatRgb[seat]
+            val isTurn = (seat == curTurn) && (gameState.turnPhase != TurnPhase.FINISHED)
+            val celeb = seatCelebrateTimer[seat]
+            val isCelebrating = celeb > 0f
+
+            // Subtle idle breath, active-turn forward lean, and celebration bounce
+            val breath = sin(elapsedSec * 2.4f + seat * 1.55f) * 0.045f
+            val hop = if (isCelebrating) kotlin.math.abs(sin(elapsedSec * 12f)) * 0.34f else 0f
+            val leanDeg = when {
+                isCelebrating -> sin(elapsedSec * 12f) * 5f
+                isTurn -> 8f + sin(elapsedSec * 4.5f) * 2.5f
+                else -> sin(elapsedSec * 1.6f + seat) * 1.5f
+            }
+
+            Matrix.setIdentityM(charBaseMatrix, 0)
+            Matrix.translateM(charBaseMatrix, 0, px, tableY, pz)
+            Matrix.rotateM(charBaseMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(charBaseMatrix, 0, 1.38f, 1.38f, 1.38f)
+
+            // 1. Carved walnut stool + seat-colored velvet cushion (stays planted on table)
+            drawCharPart(charMeshes.stoolSeat, 0f, 0.62f, 0f, seatDarkWoodTint, 0.24f, 18f)
+            drawCharPart(charMeshes.stoolCushion, 0f, 0.77f, 0f, seatTint, 0.32f, 20f)
+            val legOffset = 0.48f
+            drawCharPart(charMeshes.stoolLeg, -legOffset, 0.28f, -legOffset, seatDarkWoodTint, 0.22f, 14f)
+            drawCharPart(charMeshes.stoolLeg, legOffset, 0.28f, -legOffset, seatDarkWoodTint, 0.22f, 14f)
+            drawCharPart(charMeshes.stoolLeg, -legOffset, 0.28f, legOffset, seatDarkWoodTint, 0.22f, 14f)
+            drawCharPart(charMeshes.stoolLeg, legOffset, 0.28f, legOffset, seatDarkWoodTint, 0.22f, 14f)
+
+            // 2. Legs resting forward toward the board (thighs seated on cushion, shins dropping to feet)
+            drawCharPart(charMeshes.legThigh, -0.22f, 0.94f + hop * 0.2f, 0.38f, outfit, 0.28f, 18f)
+            drawCharPart(charMeshes.legThigh, 0.22f, 0.94f + hop * 0.2f, 0.38f, outfit, 0.28f, 18f)
+            drawCharPart(charMeshes.legShin, -0.22f, 0.56f + hop * 0.2f, 0.66f, outfit, 0.28f, 18f)
+            drawCharPart(charMeshes.legShin, 0.22f, 0.56f + hop * 0.2f, 0.66f, outfit, 0.28f, 18f)
+            drawCharPart(charMeshes.shoe, -0.22f, 0.20f + hop * 0.2f, 0.76f, shoeDarkRgba, 0.46f, 26f)
+            drawCharPart(charMeshes.shoe, 0.22f, 0.20f + hop * 0.2f, 0.76f, shoeDarkRgba, 0.46f, 26f)
+
+            // 3. Upper body matrix (hinges softly from hip so breathing & turn lean feel alive)
+            val hipY = 0.86f + breath + hop
+            Matrix.translateM(charBaseMatrix, 0, 0f, hipY, 0f)
+            Matrix.rotateM(charBaseMatrix, 0, leanDeg, 1f, 0f, 0f)
+
+            val torsoMesh = if (look.style == CharacterStyle.SAGE) charMeshes.torsoRobe else charMeshes.torsoClassic
+            drawCharPart(torsoMesh, 0f, 0f, 0f, outfit, 0.38f, 24f)
+
+            if (look.style == CharacterStyle.KNIGHT || look.style == CharacterStyle.SAGE) {
+                val mantleCol = if (look.style == CharacterStyle.KNIGHT) goldRgb else seatTint
+                drawCharPart(charMeshes.shoulderMantle, 0f, 0.02f, 0f, mantleCol, 0.78f, 44f)
+            }
+            // Chest crest emblem for instant silhouette readability
+            drawCharPart(charMeshes.chestBadge, 0f, 0.78f, 0.56f, goldRgb, 0.92f, 64f, rotX = -6f)
+
+            // 4. Arms & hands (wave during active turn or cheer when celebrating)
+            val leftSwing = when {
+                isCelebrating -> -132f + sin(elapsedSec * 15f) * 22f
+                isTurn -> -56f + sin(elapsedSec * 5.2f) * 16f
+                else -> -24f + sin(elapsedSec * 2.1f + seat) * 6f
+            }
+            val rightSwing = when {
+                isCelebrating -> -132f - sin(elapsedSec * 15f) * 22f
+                isTurn -> -78f - sin(elapsedSec * 6.0f) * 24f
+                else -> -28f - sin(elapsedSec * 2.1f + seat) * 6f
+            }
+            drawCharArm(side = -1f, swingDeg = leftSwing, sleeveColor = outfit, handColor = skin)
+            drawCharArm(side = 1f, swingDeg = rightSwing, sleeveColor = outfit, handColor = skin)
+
+            // 5. Neck, head, expressive eyes & hair
+            drawCharPart(charMeshes.neck, 0f, 1.28f, 0f, skin, 0.25f, 16f)
+            val headY = 1.76f
+            drawCharPart(charMeshes.head, 0f, headY, 0f, skin, 0.28f, 20f)
+            // Eyes facing +Z (inward toward the Ludo table)
+            drawCharPart(charMeshes.eye, -0.19f, headY + 0.05f, 0.49f, eyeDarkRgba, 0.8f, 52f)
+            drawCharPart(charMeshes.eye, 0.19f, headY + 0.05f, 0.49f, eyeDarkRgba, 0.8f, 52f)
+            drawCharPart(charMeshes.eyeShine, -0.165f, headY + 0.08f, 0.55f, whiteRgb, 0.9f, 64f)
+            drawCharPart(charMeshes.eyeShine, 0.215f, headY + 0.08f, 0.55f, whiteRgb, 0.9f, 64f)
+            drawCharPart(charMeshes.hairCap, 0f, headY + 0.02f, -0.02f, hair, 0.30f, 20f)
+
+            // 6. Accessory
+            when (look.accessory) {
+                CharacterAccessory.CROWN -> {
+                    val cy = headY + 0.46f
+                    drawCharPart(charMeshes.crownBand, 0f, cy, 0f, goldRgb, 0.98f, 74f)
+                    for (k in 0 until 5) {
+                        val ang = (k.toFloat() / 5f * 2f * PI.toFloat())
+                        drawCharPart(
+                            charMeshes.crownSpike,
+                            cos(ang) * 0.38f,
+                            cy + 0.08f,
+                            sin(ang) * 0.38f,
+                            goldRgb,
+                            0.98f,
+                            74f,
+                        )
+                    }
+                }
+                CharacterAccessory.HAT -> {
+                    val hy = headY + 0.44f
+                    drawCharPart(charMeshes.wizardBrim, 0f, hy, 0f, hatDarkRgba, 0.28f, 18f)
+                    drawCharPart(charMeshes.wizardBand, 0f, hy + 0.09f, 0f, goldRgb, 0.92f, 60f)
+                    drawCharPart(charMeshes.wizardCone, 0f, hy + 0.04f, -0.02f, hatDarkRgba, 0.30f, 18f)
+                }
+                CharacterAccessory.CAP -> {
+                    val hy = headY + 0.08f
+                    drawCharPart(charMeshes.capDome, 0f, hy, 0f, seatTint, 0.38f, 24f)
+                    drawCharPart(charMeshes.capBrim, 0f, hy + 0.05f, 0.52f, seatTint, 0.38f, 24f, rotX = 8f)
+                }
+                CharacterAccessory.GLASSES -> {
+                    val gy = headY + 0.05f
+                    drawCharPart(charMeshes.glassesLens, -0.20f, gy, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
+                    drawCharPart(charMeshes.glassesLens, 0.20f, gy, 0.54f, lensTintRgba, 0.95f, 68f, rotX = 90f)
+                    drawCharPart(charMeshes.glassesBridge, 0f, gy, 0.55f, goldRgb, 0.95f, 68f)
+                }
+                CharacterAccessory.NONE -> Unit
+            }
+        }
+    }
+
+    private fun drawCharArm(side: Float, swingDeg: Float, sleeveColor: FloatArray, handColor: FloatArray) {
+        Matrix.setIdentityM(charLocalMatrix, 0)
+        Matrix.translateM(charLocalMatrix, 0, side * 0.68f, 1.04f, 0.04f)
+        Matrix.rotateM(charLocalMatrix, 0, swingDeg, 1f, 0f, 0f)
+        Matrix.rotateM(charLocalMatrix, 0, side * -12f, 0f, 0f, 1f)
+        Matrix.translateM(charLocalMatrix, 0, 0f, -0.32f, 0f)
+        Matrix.multiplyMM(modelMatrix, 0, charBaseMatrix, 0, charLocalMatrix, 0)
+        drawLitColorMatrix(charMeshes.arm, sleeveColor, specular = 0.32f, shininess = 20f)
+
+        Matrix.translateM(charLocalMatrix, 0, 0f, -0.40f, 0f)
+        Matrix.multiplyMM(modelMatrix, 0, charBaseMatrix, 0, charLocalMatrix, 0)
+        drawLitColorMatrix(charMeshes.hand, handColor, specular = 0.25f, shininess = 18f)
+    }
+
+    private fun drawCharPart(
+        mesh: GlMesh,
+        x: Float,
+        y: Float,
+        z: Float,
+        color: FloatArray,
+        specular: Float,
+        shininess: Float,
+        rotX: Float = 0f,
+    ) {
+        Matrix.setIdentityM(charLocalMatrix, 0)
+        Matrix.translateM(charLocalMatrix, 0, x, y, z)
+        if (rotX != 0f) {
+            Matrix.rotateM(charLocalMatrix, 0, rotX, 1f, 0f, 0f)
+        }
+        Matrix.multiplyMM(modelMatrix, 0, charBaseMatrix, 0, charLocalMatrix, 0)
+        drawLitColorMatrix(mesh, color, specular = specular, shininess = shininess)
+    }
+
+    private fun drawSeatedCharacterGroundEffects() {
+        val curTurn = gameState.currentTurn
+        val tableY = -0.68f
+        val seatTypes = gameState.seatTypes
+        for (seat in 0 until 4) {
+            if (seatTypes.getOrNull(seat) == SeatType.EMPTY) continue
+            val (px, pz, _) = SEAT_CHARACTER_ANCHORS[seat]
+            drawUnlitQuad(
+                shadowTexId,
+                Vec3(px, tableY + 0.015f, pz),
+                3.4f,
+                floatArrayOf(0f, 0f, 0f, 0.56f),
+            )
+            if (seat == curTurn && gameState.turnPhase != TurnPhase.FINISHED) {
+                val sc = seatRgb[seat]
+                val ringScale = 3.65f + sin(elapsedSec * 5f) * 0.22f
+                val alpha = 0.58f + sin(elapsedSec * 5f) * 0.26f
+                drawUnlitQuad(
+                    haloTexId,
+                    Vec3(px, tableY + 0.025f, pz),
+                    ringScale,
+                    floatArrayOf(sc[0], sc[1], sc[2], alpha),
+                )
+            }
+        }
+    }
+
     private fun updateSimulation(dt: Float) {
         dicePhysics.update(dt)
+        for (s in 0 until 4) {
+            if (seatCelebrateTimer[s] > 0f) {
+                seatCelebrateTimer[s] = (seatCelebrateTimer[s] - dt).coerceAtLeast(0f)
+            }
+        }
 
         // Update pawn hop animations & squash-stretch recovery
         for (i in 0 until 16) {
@@ -602,9 +824,9 @@ class LudoRenderer(
 
     private fun updateCamera(dt: Float) {
         if (autoOrbit) {
-            targetYaw += dt * 0.18f
-            targetPitch = 0.86f + sin(elapsedSec * 0.4f) * 0.08f
-            targetDistance = 23.8f
+            targetYaw += dt * 0.16f
+            targetPitch = 0.78f + sin(elapsedSec * 0.38f) * 0.07f
+            targetDistance = 28.2f
         }
         val smooth = (7.5f * dt).coerceAtMost(1f)
         camYaw += (targetYaw - camYaw) * smooth
@@ -846,6 +1068,14 @@ class LudoRenderer(
     }
 
     companion object {
+        // Seated character positions (x, z, yawDeg facing inward toward board center 0,0)
+        private val SEAT_CHARACTER_ANCHORS = arrayOf(
+            Triple(-10.15f, -10.15f, 45f),   // Seat 0: Ruby (top-left)
+            Triple(10.15f, -10.15f, -45f),   // Seat 1: Emerald (top-right)
+            Triple(10.15f, 10.15f, -135f),   // Seat 2: Amber (bottom-right)
+            Triple(-10.15f, 10.15f, 135f),   // Seat 3: Sapphire (bottom-left)
+        )
+
         private const val LIT_VERTEX_SHADER = """
             uniform mat4 uMVP;
             uniform mat4 uModel;

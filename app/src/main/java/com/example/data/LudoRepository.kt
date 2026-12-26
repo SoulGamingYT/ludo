@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.game3d.CharacterLook
 import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameState
 import com.google.firebase.Firebase
@@ -75,6 +76,9 @@ class LudoRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to sanitizeDisplayName(rawName),
+                    "title" to "Royal Strategist",
+                    "bio" to "",
+                    "characterLook" to CharacterLook.DEFAULT_ENCODED,
                     "wins" to 0L,
                     "gamesPlayed" to 0L,
                     "captures" to 0L,
@@ -89,6 +93,39 @@ class LudoRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserProfile(
+        uid: String,
+        rawDisplayName: String,
+        rawTitle: String,
+        rawBio: String,
+        characterLook: CharacterLook,
+    ): Result<Unit> {
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed; refusing cross-user write." }
+            val cleanName = sanitizeDisplayName(rawDisplayName)
+            val cleanTitle = rawTitle.trim().replace(Regex("\\s+"), " ").take(32)
+            val cleanBio = rawBio.trim().take(80)
+            val encodedLook = characterLook.normalized().encode().take(64)
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "displayName" to cleanName,
+                    "title" to cleanTitle,
+                    "bio" to cleanBio,
+                    "characterLook" to encodedLook,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -200,6 +237,7 @@ class LudoRepository(
         displayName: String,
         maxPlayers: Int,
         publicMatch: Boolean,
+        hostLook: CharacterLook = CharacterLook.defaultForSeat(0),
     ): Result<LudoMatch> {
         var docPath = "matches"
         return try {
@@ -222,6 +260,12 @@ class LudoRepository(
                 LudoMatch.SEAT_EMPTY,
                 LudoMatch.SEAT_EMPTY,
             )
+            val seatLooks = listOf(
+                hostLook.normalized().encode().take(64),
+                CharacterLook.defaultBotLook(1).encode(),
+                CharacterLook.defaultBotLook(2).encode(),
+                CharacterLook.defaultBotLook(3).encode(),
+            )
 
             val payload = mapOf(
                 "roomCode" to code,
@@ -233,6 +277,7 @@ class LudoRepository(
                 "seatUids" to seatUids,
                 "seatNames" to seatNames,
                 "seatTypes" to seatTypes,
+                "seatLooks" to seatLooks,
                 "currentTurn" to 0L,
                 "turnPhase" to "ROLL",
                 "lastDiceValue" to 0L,
@@ -259,6 +304,7 @@ class LudoRepository(
                 seatUids = seatUids,
                 seatNames = seatNames,
                 seatTypes = seatTypes,
+                seatLooks = seatLooks,
             )
             Result.success(created)
         } catch (e: CancellationException) {
@@ -273,6 +319,7 @@ class LudoRepository(
     suspend fun findAndJoinQuickMatch(
         displayName: String,
         preferredMaxPlayers: Int,
+        characterLook: CharacterLook = CharacterLook.defaultForSeat(0),
     ): Result<LudoMatch> {
         return try {
             val uid = requireUserId()
@@ -291,11 +338,11 @@ class LudoRepository(
             if (ownRoom != null) return Result.success(ownRoom)
 
             for (room in candidates) {
-                val joined = joinMatchByCode(room.id, displayName)
+                val joined = joinMatchByCode(room.id, displayName, characterLook)
                 if (joined.isSuccess) return joined
             }
 
-            createMatch(displayName, preferredMaxPlayers, publicMatch = true)
+            createMatch(displayName, preferredMaxPlayers, publicMatch = true, hostLook = characterLook)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -304,7 +351,11 @@ class LudoRepository(
         }
     }
 
-    suspend fun joinMatchByCode(rawCode: String, displayName: String): Result<LudoMatch> {
+    suspend fun joinMatchByCode(
+        rawCode: String,
+        displayName: String,
+        characterLook: CharacterLook = CharacterLook.defaultForSeat(1),
+    ): Result<LudoMatch> {
         val code = rawCode.trim().uppercase().filter { it.isLetterOrDigit() }
         if (code.length !in 4..12) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
@@ -313,6 +364,7 @@ class LudoRepository(
         return try {
             val uid = requireUserId()
             val cleanName = sanitizeDisplayName(displayName)
+            val encodedLook = characterLook.normalized().encode().take(64)
             val ref = db.collection("matches").document(code)
             val updated = db.runTransaction { tx ->
                 val snap = tx.get(ref)
@@ -335,6 +387,11 @@ class LudoRepository(
                 val newSeatUids = match.seatUids.toMutableList().also { it[targetSeat] = uid }
                 val newSeatNames = match.seatNames.toMutableList().also { it[targetSeat] = cleanName }
                 val newSeatTypes = match.seatTypes.toMutableList().also { it[targetSeat] = LudoMatch.SEAT_HUMAN }
+                val existingLooks = List(4) { i ->
+                    match.seatLooks.getOrNull(i)?.takeIf { it.isNotBlank() }
+                        ?: CharacterLook.defaultBotLook(i).encode()
+                }.toMutableList()
+                existingLooks[targetSeat] = encodedLook
                 val newStatus = if (newMembers.size >= maxP) LudoMatch.STATUS_PLAYING else LudoMatch.STATUS_WAITING
 
                 tx.update(
@@ -344,6 +401,7 @@ class LudoRepository(
                         "seatUids" to newSeatUids,
                         "seatNames" to newSeatNames,
                         "seatTypes" to newSeatTypes,
+                        "seatLooks" to existingLooks,
                         "status" to newStatus,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
@@ -353,6 +411,7 @@ class LudoRepository(
                     seatUids = newSeatUids,
                     seatNames = newSeatNames,
                     seatTypes = newSeatTypes,
+                    seatLooks = existingLooks,
                     status = newStatus,
                 )
             }.await()

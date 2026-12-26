@@ -10,6 +10,9 @@ data class LudoGameState(
     val pawns: IntArray = IntArray(16) { LudoBoardGeometry.STEP_YARD },
     val seatTypes: List<SeatType> = listOf(SeatType.HUMAN, SeatType.BOT, SeatType.BOT, SeatType.BOT),
     val seatNames: List<String> = listOf("You", "Emerald AI", "Amber AI", "Sapphire AI"),
+    val seatLooks: List<CharacterLook> = List(4) { seat ->
+        if (seat == 0) CharacterLook.defaultForSeat(0) else CharacterLook.defaultBotLook(seat)
+    },
     val currentTurn: Int = 0,
     val turnPhase: TurnPhase = TurnPhase.ROLL,
     val lastDiceValue: Int = 0,
@@ -38,6 +41,7 @@ data class LudoGameState(
         return pawns.contentEquals(other.pawns) &&
             seatTypes == other.seatTypes &&
             seatNames == other.seatNames &&
+            seatLooks == other.seatLooks &&
             currentTurn == other.currentTurn &&
             turnPhase == other.turnPhase &&
             lastDiceValue == other.lastDiceValue &&

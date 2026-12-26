@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.annotation.Keep
+import com.example.game3d.CharacterLook
 import com.example.game3d.LudoBoardGeometry
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -16,6 +17,9 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "Player",
+    val title: String = "Royal Strategist",
+    val bio: String = "",
+    val characterLook: String = CharacterLook.DEFAULT_ENCODED,
     val wins: Long = 0L,
     val gamesPlayed: Long = 0L,
     val captures: Long = 0L,
@@ -37,6 +41,7 @@ data class LudoMatch(
     val seatUids: List<String> = List(4) { "" },
     val seatNames: List<String> = List(4) { "Open" },
     val seatTypes: List<String> = List(4) { SEAT_EMPTY },
+    val seatLooks: List<String> = List(4) { seat -> CharacterLook.defaultBotLook(seat).encode() },
     val currentTurn: Long = 0L,
     val turnPhase: String = "ROLL",
     val lastDiceValue: Long = 0L,
@@ -65,11 +70,20 @@ data class LudoMatch(
             }
         }
         val safeNames = List(4) { i -> seatNames.getOrNull(i).orEmpty().ifBlank { "Seat ${i + 1}" } }
+        val safeLooks = List(4) { i ->
+            val raw = seatLooks.getOrNull(i)
+            if (safeTypes[i] == SeatType.BOT && raw.isNullOrBlank()) {
+                CharacterLook.defaultBotLook(i)
+            } else {
+                CharacterLook.decode(raw, fallbackSeat = i)
+            }
+        }
         val phase = enumValues<TurnPhase>().firstOrNull { it.name == turnPhase } ?: TurnPhase.ROLL
         return LudoGameState(
             pawns = safePawns,
             seatTypes = safeTypes,
             seatNames = safeNames,
+            seatLooks = safeLooks,
             currentTurn = currentTurn.toInt().coerceIn(0, 3),
             turnPhase = phase,
             lastDiceValue = lastDiceValue.toInt().coerceIn(0, 6),

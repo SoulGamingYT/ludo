@@ -26,6 +26,9 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 32)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 80)) &&
+             (!('characterLook' in data) || (data.characterLook is string && data.characterLook.size() <= 64)) &&
              data.wins is int && data.wins >= 0 &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 &&
              data.captures is int && data.captures >= 0 &&
@@ -50,6 +53,14 @@ service cloud.firestore {
              data.seatTypes[1] in ['human', 'bot', 'empty'] &&
              data.seatTypes[2] in ['human', 'bot', 'empty'] &&
              data.seatTypes[3] in ['human', 'bot', 'empty'] &&
+             (!('seatLooks' in data) || (
+               data.seatLooks is list &&
+               data.seatLooks.size() == 4 &&
+               data.seatLooks[0] is string && data.seatLooks[0].size() <= 64 &&
+               data.seatLooks[1] is string && data.seatLooks[1].size() <= 64 &&
+               data.seatLooks[2] is string && data.seatLooks[2].size() <= 64 &&
+               data.seatLooks[3] is string && data.seatLooks[3].size() <= 64
+             )) &&
              data.currentTurn is int && data.currentTurn >= 0 && data.currentTurn <= 3 &&
              data.turnPhase in ['ROLL', 'MOVE', 'FINISHED'] &&
              data.lastDiceValue is int && data.lastDiceValue >= 0 && data.lastDiceValue <= 6 &&
@@ -75,6 +86,16 @@ service cloud.firestore {
       ];
     }
 
+    function matchAllowedKeys() {
+      return [
+        'roomCode', 'hostUid', 'status', 'publicMatch', 'maxPlayers',
+        'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'seatLooks',
+        'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
+        'consecutiveSixes', 'rollSeq', 'moveSeq', 'lastMovedPawn',
+        'lastCapturedPawn', 'pawns', 'winnerSeat', 'createdAt', 'updatedAt'
+      ];
+    }
+
     function immutableMatchFieldsUnchanged() {
       return incoming().roomCode == existing().roomCode &&
              incoming().hostUid == existing().hostUid &&
@@ -92,7 +113,7 @@ service cloud.firestore {
              incoming().memberUids.hasAll(existing().memberUids) &&
              incoming().status in ['waiting', 'playing'] &&
              incoming().diff(existing()).affectedKeys().hasOnly([
-               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'status', 'updatedAt'
+               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'seatLooks', 'status', 'updatedAt'
              ]);
     }
 
@@ -102,7 +123,7 @@ service cloud.firestore {
              incoming().status == 'playing' &&
              incoming().memberUids == existing().memberUids &&
              incoming().diff(existing()).affectedKeys().hasOnly([
-               'seatNames', 'seatTypes', 'status', 'updatedAt'
+               'seatNames', 'seatTypes', 'seatLooks', 'status', 'updatedAt'
              ]);
     }
 
@@ -114,7 +135,7 @@ service cloud.firestore {
              incoming().memberUids.size() == existing().memberUids.size() - 1 &&
              existing().memberUids.hasAll(incoming().memberUids) &&
              incoming().diff(existing()).affectedKeys().hasOnly([
-               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'updatedAt'
+               'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'seatLooks', 'updatedAt'
              ]);
     }
 
@@ -155,8 +176,8 @@ service cloud.firestore {
                          'captures', 'rating', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'displayName', 'wins', 'gamesPlayed',
-                         'captures', 'rating', 'createdAt', 'updatedAt'
+                         'userId', 'displayName', 'title', 'bio', 'characterLook',
+                         'wins', 'gamesPlayed', 'captures', 'rating', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt <= request.time &&
                        isValidUserProfile(incoming());
@@ -168,7 +189,8 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+                         'displayName', 'title', 'bio', 'characterLook',
+                         'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -193,7 +215,7 @@ service cloud.firestore {
                        (request.auth.uid in incoming().memberUids) &&
                        incoming().createdAt <= request.time &&
                        incoming().keys().hasAll(matchKeys()) &&
-                       incoming().keys().hasOnly(matchKeys());
+                       incoming().keys().hasOnly(matchAllowedKeys());
 
       allow update: if isSignedIn() &&
                        isValidId(matchId) &&

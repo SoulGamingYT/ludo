@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.SmartToy
@@ -63,6 +64,8 @@ import com.example.R
 import com.example.data.LudoMatch
 import com.example.data.UiState
 import com.example.data.UserProfile
+import com.example.game3d.CharacterLook
+import com.example.game3d.CharacterPalettes
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.GlassBorder
@@ -78,6 +81,9 @@ import com.example.ui.theme.WalnutSurfaceHigh
 @Composable
 fun LobbyScreen(
     displayName: String,
+    playerTitle: String,
+    playerBio: String,
+    characterLook: CharacterLook,
     profileState: UiState<UserProfile?>,
     openLobbiesState: UiState<List<LudoMatch>>,
     preferredPlayerCount: Int,
@@ -88,16 +94,19 @@ fun LobbyScreen(
     onCreatePrivateRoom: () -> Unit,
     onJoinByCode: (String) -> Unit,
     onStartLocalMatch: (humans: Int, total: Int) -> Unit,
+    onSaveProfile: (name: String, title: String, bio: String, look: CharacterLook, onDone: (Result<Unit>) -> Unit) -> Unit,
     onDismissError: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showJoinDialog by remember { mutableStateOf(false) }
     var showLocalDialog by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
     val wins = profile?.wins ?: 0L
+    val avatarColor = CharacterPalettes.OUTFIT_COLORS[characterLook.normalized().outfitIndex]
 
     Box(modifier = modifier.fillMaxSize()) {
         // Subtle gradient veil allowing live orbiting 3D board to shine right through the top half!
@@ -129,22 +138,26 @@ fun LobbyScreen(
                 shape = RoundedCornerShape(20.dp),
                 color = VelvetSurface.copy(alpha = 0.84f),
                 border = BorderStroke(1.dp, GlassBorder),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showProfileSheet = true }
+                    .testTag("edit_profile_button"),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = BurnishedGold,
-                        modifier = Modifier.size(40.dp),
+                        color = avatarColor,
+                        border = BorderStroke(1.5.dp, ChampagneGold),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = displayName.firstOrNull()?.uppercase() ?: "P",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = ObsidianBg,
+                                color = IvoryText,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -160,7 +173,7 @@ fun LobbyScreen(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Star,
@@ -169,11 +182,23 @@ fun LobbyScreen(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = "$rating ELO · $wins Wins",
+                                text = "${playerTitle.ifBlank { "Player" }} · $rating ELO · $wins Wins",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MutedIvory,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { showProfileSheet = true },
+                        modifier = Modifier.testTag("edit_profile_icon_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Edit profile and character",
+                            tint = ChampagneGold,
+                        )
                     }
                     IconButton(
                         onClick = onSignOut,
@@ -406,6 +431,18 @@ fun LobbyScreen(
                 showLocalDialog = false
                 onStartLocalMatch(humans, total)
             },
+        )
+    }
+
+    if (showProfileSheet) {
+        ProfileCharacterSheet(
+            initialName = displayName,
+            initialTitle = playerTitle,
+            initialBio = playerBio,
+            initialLook = characterLook,
+            profileStats = profile,
+            onSave = onSaveProfile,
+            onDismiss = { showProfileSheet = false },
         )
     }
 

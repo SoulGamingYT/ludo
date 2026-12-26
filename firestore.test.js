@@ -19,6 +19,9 @@ function makeProfile(uid, name = "Alice", ts = new Date(Date.now() - 2000)) {
   return {
     userId: uid,
     displayName: name,
+    title: "Royal Strategist",
+    bio: "Bring your best rolls.",
+    characterLook: "classic|1|0|0|crown",
     wins: 0,
     gamesPlayed: 0,
     captures: 0,
@@ -40,6 +43,12 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
     seatUids: opts.seatUids || [hostUid, "", "", ""],
     seatNames: opts.seatNames || ["Alice", "Closed", "Open", "Closed"],
     seatTypes: opts.seatTypes || ["human", "empty", "empty", "empty"],
+    seatLooks: opts.seatLooks || [
+      "classic|1|0|0|crown",
+      "sage|1|1|3|hat",
+      "classic|3|2|1|glasses",
+      "ace|0|3|4|cap",
+    ],
     currentTurn: 0,
     turnPhase: "ROLL",
     lastDiceValue: 0,
@@ -111,6 +120,31 @@ test("User profile: owner create, partial update, cross-user denial, future time
     })
   );
 
+  // Valid profile customization update
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE).update({
+      displayName: "QueenAlice",
+      title: "Dice Master",
+      bio: "Always rolling sixes!",
+      characterLook: "knight|2|4|1|crown",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Overlong bio / title rejected
+  await assertFails(
+    alice.collection("users").doc(ALICE).update({
+      bio: "x".repeat(81),
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertFails(
+    alice.collection("users").doc(ALICE).update({
+      title: "t".repeat(33),
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
   // Ghost field & @DocumentId 'id' rejected on create
   await assertFails(
     bob.collection("users").doc(BOB).set({ ...makeProfile(BOB, "Bob"), isAdmin: true })
@@ -148,6 +182,12 @@ test("Matches: create, public lobby query, unfiltered list denied, join, start, 
       seatUids: [ALICE, "", BOB, ""],
       seatNames: ["Alice", "Closed", "Bob", "Closed"],
       seatTypes: ["human", "empty", "human", "empty"],
+      seatLooks: [
+        "classic|1|0|0|crown",
+        "sage|1|1|3|hat",
+        "ace|3|3|4|cap",
+        "ace|0|3|4|cap",
+      ],
       status: "playing",
       updatedAt: now,
     })

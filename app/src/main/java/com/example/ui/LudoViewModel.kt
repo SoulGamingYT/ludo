@@ -8,6 +8,7 @@ import com.example.data.LudoRepository
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.unwrapFirestoreError
+import com.example.game3d.CharacterLook
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -77,7 +78,19 @@ class LudoViewModel(
     private var sessionCaptures = 0
     private var lastLocalModeConfig: Pair<Int, Int> = 1 to 4 // (humans, total)
 
-    val displayName: String = initialDisplayName.trim().ifBlank { "Player" }.take(24)
+    private val defaultDisplayName = initialDisplayName.trim().ifBlank { "Player" }.take(24)
+
+    private val _displayName = MutableStateFlow(defaultDisplayName)
+    val displayName: StateFlow<String> = _displayName.asStateFlow()
+
+    private val _playerTitle = MutableStateFlow("Royal Strategist")
+    val playerTitle: StateFlow<String> = _playerTitle.asStateFlow()
+
+    private val _playerBio = MutableStateFlow("")
+    val playerBio: StateFlow<String> = _playerBio.asStateFlow()
+
+    private val _characterLook = MutableStateFlow(CharacterLook.defaultForSeat(0))
+    val characterLook: StateFlow<CharacterLook> = _characterLook.asStateFlow()
 
     val userProfile: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
@@ -101,7 +114,48 @@ class LudoViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureUserProfile(currentUserId, displayName)
+            repository.ensureUserProfile(currentUserId, defaultDisplayName)
+        }
+        viewModelScope.launch {
+            userProfile.collect { state ->
+                val profile = (state as? UiState.Success)?.data ?: return@collect
+                if (profile.displayName.isNotBlank()) _displayName.value = profile.displayName
+                if (profile.title.isNotBlank()) _playerTitle.value = profile.title
+                _playerBio.value = profile.bio
+                if (profile.characterLook.isNotBlank()) {
+                    _characterLook.value = CharacterLook.decode(profile.characterLook, fallbackSeat = 0)
+                }
+            }
+        }
+    }
+
+    fun updateProfile(
+        newDisplayName: String,
+        newTitle: String,
+        newBio: String,
+        newLook: CharacterLook,
+        onComplete: (Result<Unit>) -> Unit,
+    ) {
+        val cleanName = newDisplayName.trim().replace(Regex("\\s+"), " ").ifBlank { defaultDisplayName }.take(24)
+        val cleanTitle = newTitle.trim().replace(Regex("\\s+"), " ").take(32)
+        val cleanBio = newBio.trim().take(80)
+        val safeLook = newLook.normalized()
+
+        viewModelScope.launch {
+            val result = repository.updateUserProfile(
+                uid = currentUserId,
+                rawDisplayName = cleanName,
+                rawTitle = cleanTitle,
+                rawBio = cleanBio,
+                characterLook = safeLook,
+            )
+            result.onSuccess {
+                _displayName.value = cleanName
+                _playerTitle.value = cleanTitle.ifBlank { "Royal Strategist" }
+                _playerBio.value = cleanBio
+                _characterLook.value = safeLook
+            }
+            onComplete(result)
         }
     }
 
@@ -159,16 +213,22 @@ class LudoViewModel(
         lastLocalModeConfig = humanPlayers to totalPlayers
         _activeMatch.value = null
         val seatTypes = LudoGameEngine.buildLocalSeatTypes(humanPlayers, totalPlayers)
+        val currentName = _displayName.value
+        val currentLook = _characterLook.value
         val seatNames = List(4) { seat ->
             when (seatTypes[seat]) {
-                SeatType.HUMAN -> if (humanPlayers == 1) displayName else "Player ${seat + 1}"
+                SeatType.HUMAN -> if (humanPlayers == 1) currentName else if (seat == 0) currentName else "Player ${seat + 1}"
                 SeatType.BOT -> listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")[seat]
                 SeatType.EMPTY -> "Closed"
             }
         }
+        val seatLooks = List(4) { seat ->
+            if (seat == 0) currentLook else CharacterLook.defaultBotLook(seat)
+        }
         _gameState.value = LudoGameState(
             seatTypes = seatTypes,
             seatNames = seatNames,
+            seatLooks = seatLooks,
             currentTurn = 0,
             turnPhase = TurnPhase.ROLL,
         )
@@ -187,7 +247,11 @@ class LudoViewModel(
         _isBusy.value = true
         _errorMessage.value = null
         viewModelScope.launch {
-            val result = repository.findAndJoinQuickMatch(displayName, _preferredPlayerCount.value)
+            val result = repository.findAndJoinQuickMatch(
+                displayName = _displayName.value,
+                preferredMaxPlayers = _preferredPlayerCount.value,
+                characterLook = _characterLook.value,
+            )
             _isBusy.value = false
             result.onSuccess { match ->
                 enterOnlineMatch(match)
@@ -203,9 +267,10 @@ class LudoViewModel(
         _errorMessage.value = null
         viewModelScope.launch {
             val result = repository.createMatch(
-                displayName = displayName,
+                displayName = _displayName.value,
                 maxPlayers = _preferredPlayerCount.value,
                 publicMatch = false,
+                hostLook = _characterLook.value,
             )
             _isBusy.value = false
             result.onSuccess { match ->
@@ -221,7 +286,11 @@ class LudoViewModel(
         _isBusy.value = true
         _errorMessage.value = null
         viewModelScope.launch {
-            val result = repository.joinMatchByCode(code, displayName)
+            val result = repository.joinMatchByCode(
+                rawCode = code,
+                displayName = _displayName.value,
+                characterLook = _characterLook.value,
+            )
             _isBusy.value = false
             result.onSuccess { match ->
                 enterOnlineMatch(match)

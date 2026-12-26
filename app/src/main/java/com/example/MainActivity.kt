@@ -357,6 +357,10 @@ private fun AuthenticatedLudoHost(
     val isDiceAnimating by viewModel.isDiceAnimating.collectAsStateWithLifecycle()
     val isPawnAnimating by viewModel.isPawnAnimating.collectAsStateWithLifecycle()
     val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
+    val displayName by viewModel.displayName.collectAsStateWithLifecycle()
+    val playerTitle by viewModel.playerTitle.collectAsStateWithLifecycle()
+    val playerBio by viewModel.playerBio.collectAsStateWithLifecycle()
+    val characterLook by viewModel.characterLook.collectAsStateWithLifecycle()
     val cameraResetTick by viewModel.cameraResetTick.collectAsStateWithLifecycle()
 
     val soundAndHaptics = remember(context) { SoundAndHaptics(context) }
@@ -429,7 +433,10 @@ private fun AuthenticatedLudoHost(
         when (val activeScreen = screen) {
             is AppScreen.Lobby -> {
                 LobbyScreen(
-                    displayName = viewModel.displayName,
+                    displayName = displayName,
+                    playerTitle = playerTitle,
+                    playerBio = playerBio,
+                    characterLook = characterLook,
                     profileState = profileState,
                     openLobbiesState = openLobbiesState,
                     preferredPlayerCount = preferredCount,
@@ -440,6 +447,7 @@ private fun AuthenticatedLudoHost(
                     onCreatePrivateRoom = viewModel::createPrivateRoom,
                     onJoinByCode = viewModel::joinRoomByCode,
                     onStartLocalMatch = viewModel::startLocalMatch,
+                    onSaveProfile = viewModel::updateProfile,
                     onDismissError = viewModel::dismissError,
                     onSignOut = onSignOut,
                 )

@@ -13,6 +13,18 @@
           "type": "string",
           "description": "Player display name shown in lobbies and matches (1-24 chars)."
         },
+        "title": {
+          "type": "string",
+          "description": "Optional profile title displayed on the player card (0-32 chars)."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short player motto or bio (0-80 chars)."
+        },
+        "characterLook": {
+          "type": "string",
+          "description": "Optional encoded 3D seated character configuration (style|skin|outfit|hair|accessory)."
+        },
         "wins": {
           "type": "integer",
           "description": "Total matches won."
@@ -93,6 +105,10 @@
         "seatTypes": {
           "type": "array",
           "description": "Fixed 4-element list mapping seat index (0-3) to human, bot, or empty."
+        },
+        "seatLooks": {
+          "type": "array",
+          "description": "Optional fixed 4-element list mapping seat index (0-3) to encoded 3D character look strings."
         },
         "currentTurn": {
           "type": "integer",
