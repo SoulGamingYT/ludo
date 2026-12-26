@@ -132,8 +132,16 @@ object WeeklyLoginCalendar {
         return storedClaimedDays.map { it.toInt() }.filter { it in 0..6 }.toSet()
     }
 
-    fun rewardForDay(dayIndex: Int): Long =
-        DAYS.getOrNull(dayIndex.coerceIn(0, 6))?.rewardCoins ?: 150L
+    fun daysWithOverrides(remoteOverride: List<Long> = emptyList()): List<DailyRewardDay> {
+        if (remoteOverride.size != 7) return DAYS
+        return DAYS.mapIndexed { idx, day ->
+            val override = remoteOverride[idx].coerceIn(10L, 10_000L)
+            day.copy(rewardCoins = override)
+        }
+    }
+
+    fun rewardForDay(dayIndex: Int, remoteOverride: List<Long> = emptyList()): Long =
+        daysWithOverrides(remoteOverride).getOrNull(dayIndex.coerceIn(0, 6))?.rewardCoins ?: 150L
 }
 
 enum class AchievementCategory(val label: String) {

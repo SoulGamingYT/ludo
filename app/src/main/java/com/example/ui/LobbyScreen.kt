@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
@@ -71,10 +72,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.content.ContentSyncState
+import com.example.content.RemoteContentConfig
+import com.example.content.RemoteContentManifest
 import com.example.data.AchievementCatalog
+import com.example.data.BoardThemeSpec
+import com.example.data.DiceThemeSpec
 import com.example.data.EconomyConfig
 import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
+import com.example.data.ThemeCatalog
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.WeeklyLoginCalendar
@@ -148,6 +155,20 @@ fun LobbyScreen(
     onAdminSaveEconomy: (EconomyConfig, onDone: (Result<Unit>) -> Unit) -> Unit,
     onDismissError: () -> Unit,
     onSignOut: () -> Unit,
+    remoteContentConfig: RemoteContentConfig = RemoteContentConfig(),
+    remoteManifest: RemoteContentManifest = RemoteContentManifest(),
+    contentSyncState: ContentSyncState = ContentSyncState.Idle,
+    equippedBoardTheme: String = ThemeCatalog.DEFAULT_BOARD_ID,
+    equippedDiceTheme: String = ThemeCatalog.DEFAULT_DICE_ID,
+    ownedBoardThemes: Set<String> = setOf(ThemeCatalog.DEFAULT_BOARD_ID),
+    ownedDiceThemes: Set<String> = setOf(ThemeCatalog.DEFAULT_DICE_ID),
+    purchasingThemeId: String? = null,
+    themeStatusMessage: String? = null,
+    onDownloadRemoteContent: () -> Unit = {},
+    onDismissContentNotification: () -> Unit = {},
+    onBuyOrEquipBoardTheme: (BoardThemeSpec) -> Unit = {},
+    onBuyOrEquipDiceTheme: (DiceThemeSpec) -> Unit = {},
+    onClearThemeStatus: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showJoinDialog by remember { mutableStateOf(false) }
@@ -160,17 +181,27 @@ fun LobbyScreen(
     var showLeaderboardDialog by remember { mutableStateOf(false) }
     var showDailyRewardsDialog by remember { mutableStateOf(false) }
     var showAchievementsDialog by remember { mutableStateOf(false) }
+    var showThemesShopDialog by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
     val wins = profile?.wins ?: 0L
     val coins = profile?.coins ?: 1000L
     val totalEarned = profile?.totalCoinsEarned ?: 0L
+    val mergedBoards = remember(remoteManifest.boardThemes) {
+        ThemeCatalog.mergeBoards(remoteManifest.boardThemes)
+    }
+    val mergedDice = remember(remoteManifest.diceThemes) {
+        ThemeCatalog.mergeDice(remoteManifest.diceThemes)
+    }
     val claimableAchievements = remember(profile) {
         AchievementCatalog.evaluate(profile).count { it.canClaim }
     }
-    val todayRewardAmount = remember {
-        WeeklyLoginCalendar.rewardForDay(WeeklyLoginCalendar.dayIndexMonToSun())
+    val todayRewardAmount = remember(remoteManifest.dailyRewardCoins) {
+        WeeklyLoginCalendar.rewardForDay(
+            WeeklyLoginCalendar.dayIndexMonToSun(),
+            remoteManifest.dailyRewardCoins,
+        )
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -427,30 +458,86 @@ fun LobbyScreen(
                         )
                     }
                 }
-            }
-            if (economyConfig.maintenanceBanner.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = BurnishedGold.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(50),
+                    color = VelvetSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable {
+                            onClearThemeStatus()
+                            showThemesShopDialog = true
+                        }
+                        .testTag("open_themes_shop_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Rounded.Campaign, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = "Themes Shop",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
-                            text = economyConfig.maintenanceBanner,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Shop",
+                            style = MaterialTheme.typography.labelLarge,
                             color = ChampagneGold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
+            }
+            // Non-blocking remote content update notification, live event banner, and announcement
+            if (contentSyncState !is ContentSyncState.Idle && contentSyncState !is ContentSyncState.Checking) {
+                Spacer(modifier = Modifier.height(6.dp))
+                ContentUpdateBanner(
+                    syncState = contentSyncState,
+                    onDownloadNow = onDownloadRemoteContent,
+                    onDismiss = onDismissContentNotification,
+                )
+            }
+            val activeEventTitle = if (remoteContentConfig.eventEnabled && remoteContentConfig.eventTitle.isNotBlank()) {
+                remoteContentConfig.eventTitle
+            } else {
+                remoteManifest.eventBanners.firstOrNull()?.title.orEmpty()
+            }
+            val activeEventDesc = if (remoteContentConfig.eventEnabled && remoteContentConfig.eventTitle.isNotBlank()) {
+                remoteContentConfig.eventDescription
+            } else {
+                remoteManifest.eventBanners.firstOrNull()?.description.orEmpty()
+            }
+            val activeEventImg = if (remoteContentConfig.eventEnabled && remoteContentConfig.eventTitle.isNotBlank()) {
+                remoteContentConfig.eventImageUrl
+            } else {
+                remoteManifest.eventBanners.firstOrNull()?.imageUrl.orEmpty()
+            }
+            if (activeEventTitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LiveEventBannerCard(
+                    title = activeEventTitle,
+                    description = activeEventDesc,
+                    imageUrl = activeEventImg,
+                )
+            }
+            val remoteAnnTitle = if (remoteContentConfig.announcementEnabled) remoteContentConfig.announcementTitle else ""
+            val remoteAnnMsg = if (remoteContentConfig.announcementEnabled) remoteContentConfig.announcementMessage else ""
+            val fallbackAnn = remoteManifest.announcements.firstOrNull()
+            val showBannerText = economyConfig.maintenanceBanner.ifBlank {
+                if (remoteAnnTitle.isNotBlank() || remoteAnnMsg.isNotBlank()) {
+                    listOf(remoteAnnTitle, remoteAnnMsg).filter { it.isNotBlank() }.joinToString(" · ")
+                } else {
+                    fallbackAnn?.let { listOf(it.title, it.message).filter { s -> s.isNotBlank() }.joinToString(" · ") }.orEmpty()
+                }
+            }
+            if (showBannerText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                AnnouncementBannerCard(
+                    title = "",
+                    message = showBannerText,
+                )
             }
 
             // Open showcase window letting the live 3D rotating Ludo board breathe!
@@ -855,6 +942,24 @@ fun LobbyScreen(
             statusMessage = dailyRewardStatus,
             onClaimToday = onClaimDailyBonus,
             onDismiss = { showDailyRewardsDialog = false },
+            remoteDailyRewards = remoteManifest.dailyRewardCoins,
+        )
+    }
+
+    if (showThemesShopDialog) {
+        ThemesShopDialog(
+            balance = coins,
+            boards = mergedBoards,
+            diceList = mergedDice,
+            equippedBoardId = equippedBoardTheme,
+            equippedDiceId = equippedDiceTheme,
+            ownedBoardIds = ownedBoardThemes,
+            ownedDiceIds = ownedDiceThemes,
+            purchasingThemeId = purchasingThemeId,
+            statusMessage = themeStatusMessage,
+            onBuyOrEquipBoard = onBuyOrEquipBoardTheme,
+            onBuyOrEquipDice = onBuyOrEquipDiceTheme,
+            onDismiss = { showThemesShopDialog = false },
         )
     }
 

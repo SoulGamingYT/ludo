@@ -1,0 +1,64 @@
+{
+  "content_version": 1,
+  "title": "Royal Parlor Launch Pack",
+  "description": "Fresh seasonal themes, dice finishes, and weekly reward tuning delivered live without an app update.",
+  "board_themes": [
+    {
+      "id": "velvet_crimson",
+      "name": "Velvet Crimson",
+      "description": "Deep ruby parlor baize with burnished antique gold lines.",
+      "price_coins": 6000,
+      "parchment_hex": "#2A1218",
+      "parchment_alt_hex": "#210E13",
+      "tile_light_hex": "#3B1B24",
+      "tile_dark_hex": "#30151D",
+      "border_ink_hex": "#6E3D45",
+      "trim_gold_hex": "#F4CA64",
+      "yard_inner_hex": "#F7EDE6",
+      "table_felt_hex": "#2E1118",
+      "carpet_hex": "#210C12",
+      "wall_hex": "#30151B",
+      "asset_url": "",
+      "version": 1
+    }
+  ],
+  "dice_themes": [
+    {
+      "id": "rose_pearl",
+      "name": "Rose Pearl",
+      "description": "Iridescent rose-quartz cube with warm champagne pips.",
+      "price_coins": 3500,
+      "face_light_hex": "#FDE4EC",
+      "face_dark_hex": "#C98FA2",
+      "vein_hex": "#FFFFFF",
+      "edge_hex": "#E6B84C",
+      "pip_primary_hex": "#3D1728",
+      "pip_primary_light_hex": "#6B2B47",
+      "pip_accent_hex": "#B5173E",
+      "pip_accent_light_hex": "#E83864",
+      "pip_rim_hex": "#F4CA64",
+      "asset_url": "",
+      "version": 1
+    }
+  ],
+  "avatar_frames": [
+    {
+      "id": "royal_crimson",
+      "name": "Royal Crimson",
+      "description": "Limited-time event portrait ring.",
+      "price_coins": 2500,
+      "primary_hex": "#F04A67",
+      "secondary_hex": "#F4CA64",
+      "asset_url": "",
+      "version": 1
+    }
+  ],
+  "event_banners": [],
+  "announcements": [],
+  "daily_rewards": [150, 200, 250, 350, 450, 600, 1000],
+  "gameplay_settings": {
+    "quick_match_enabled": true,
+    "max_entry_fee": 50000,
+    "show_stake_badges": true
+  }
+}

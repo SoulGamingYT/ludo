@@ -265,3 +265,39 @@ test("Avatars, VIP frames, custom photo cap, achievements (append-only), and Mon
   );
 });
 
+test("Board & Dice theme ownership is append-only and owner-scoped", async () => {
+  const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
+  const now = new Date(Date.now() - 800);
+
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE).set({
+      ...makeProfile(ALICE, "Alice", { coins: 5000 }),
+      equippedBoardTheme: "classic_royal",
+      equippedDiceTheme: "ivory_marble",
+      ownedBoardThemes: ["classic_royal"],
+      ownedDiceThemes: ["ivory_marble"],
+    })
+  );
+
+  // Valid purchase + equip of midnight_casino (2500) and obsidian_gold (1500)
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE).update({
+      coins: 1000,
+      ownedBoardThemes: ["classic_royal", "midnight_casino"],
+      ownedDiceThemes: ["ivory_marble", "obsidian_gold"],
+      equippedBoardTheme: "midnight_casino",
+      equippedDiceTheme: "obsidian_gold",
+      updatedAt: now,
+    })
+  );
+
+  // Cannot drop already-owned themes
+  await assertFails(
+    alice.collection("users").doc(ALICE).update({
+      ownedBoardThemes: ["classic_royal"],
+      updatedAt: now,
+    })
+  );
+});
+
+

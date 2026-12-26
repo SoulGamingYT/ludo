@@ -9,6 +9,9 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.example.data.BoardThemeSpec
+import com.example.data.DiceThemeSpec
+import com.example.data.ThemeCatalog
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -31,28 +34,44 @@ object BoardTextureGenerator {
     private val PARCHMENT_ALT = Color.rgb(236, 226, 206)
     private val INK_BORDER = Color.rgb(88, 66, 46)
 
-    fun createBoardTexture(): Bitmap {
+    fun createBoardTexture(theme: BoardThemeSpec = ThemeCatalog.BUILT_IN_BOARDS.first()): Bitmap {
         val size = 1024
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val cell = size / 15f
 
+        val redBase = ThemeCatalog.parseColorSafe(theme.redHex, RED_BASE)
+        val redLight = ThemeCatalog.parseColorSafe(theme.redLightHex, RED_LIGHT)
+        val greenBase = ThemeCatalog.parseColorSafe(theme.greenHex, GREEN_BASE)
+        val greenLight = ThemeCatalog.parseColorSafe(theme.greenLightHex, GREEN_LIGHT)
+        val yellowBase = ThemeCatalog.parseColorSafe(theme.yellowHex, YELLOW_BASE)
+        val yellowLight = ThemeCatalog.parseColorSafe(theme.yellowLightHex, YELLOW_LIGHT)
+        val blueBase = ThemeCatalog.parseColorSafe(theme.blueHex, BLUE_BASE)
+        val blueLight = ThemeCatalog.parseColorSafe(theme.blueLightHex, BLUE_LIGHT)
+        val trimGold = ThemeCatalog.parseColorSafe(theme.trimGoldHex, GOLD)
+        val parchment = ThemeCatalog.parseColorSafe(theme.parchmentHex, PARCHMENT)
+        val parchmentAlt = ThemeCatalog.parseColorSafe(theme.parchmentAltHex, PARCHMENT_ALT)
+        val tileLight = ThemeCatalog.parseColorSafe(theme.tileLightHex, Color.rgb(252, 247, 236))
+        val tileDark = ThemeCatalog.parseColorSafe(theme.tileDarkHex, Color.rgb(242, 233, 214))
+        val borderInk = ThemeCatalog.parseColorSafe(theme.borderInkHex, INK_BORDER)
+        val yardInner = ThemeCatalog.parseColorSafe(theme.yardInnerHex, Color.rgb(250, 245, 234))
+
         // Base parchment fill
-        c.drawColor(PARCHMENT)
+        c.drawColor(parchment)
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = INK_BORDER
+            color = borderInk
             strokeWidth = 2.2f
         }
 
-        // Subtle warm linen checker shading on track background
+        // Subtle linen checker shading on track background
         for (row in 0 until 15) {
             for (col in 0 until 15) {
                 val rect = RectF(col * cell, row * cell, (col + 1) * cell, (row + 1) * cell)
                 paint.style = Paint.Style.FILL
-                paint.color = if ((row + col) % 2 == 0) PARCHMENT else PARCHMENT_ALT
+                paint.color = if ((row + col) % 2 == 0) parchment else parchmentAlt
                 c.drawRect(rect, paint)
             }
         }
@@ -62,51 +81,51 @@ object BoardTextureGenerator {
             val g = LudoBoardGeometry.OUTER_TRACK[idx]
             val rect = RectF(g.col * cell + 2.5f, g.row * cell + 2.5f, (g.col + 1) * cell - 2.5f, (g.row + 1) * cell - 2.5f)
             val fillColor = when (idx) {
-                0 -> RED_LIGHT
-                13 -> GREEN_LIGHT
-                26 -> YELLOW_LIGHT
-                39 -> BLUE_LIGHT
-                else -> if (idx % 2 == 0) Color.rgb(252, 247, 236) else Color.rgb(242, 233, 214)
+                0 -> redLight
+                13 -> greenLight
+                26 -> yellowLight
+                39 -> blueLight
+                else -> if (idx % 2 == 0) tileLight else tileDark
             }
             paint.shader = null
             paint.style = Paint.Style.FILL
             paint.color = fillColor
             c.drawRoundRect(rect, 7f, 7f, paint)
-            stroke.color = if (idx in LudoBoardGeometry.SAFE_TRACK_INDICES) GOLD else Color.argb(110, 88, 66, 46)
+            stroke.color = if (idx in LudoBoardGeometry.SAFE_TRACK_INDICES) trimGold else Color.argb(120, Color.red(borderInk), Color.green(borderInk), Color.blue(borderInk))
             stroke.strokeWidth = if (idx in LudoBoardGeometry.SAFE_TRACK_INDICES) 4f else 2f
             c.drawRoundRect(rect, 7f, 7f, stroke)
 
             if (idx in LudoBoardGeometry.SAFE_TRACK_INDICES) {
-                val starColor = if (idx == 0 || idx == 13 || idx == 26 || idx == 39) Color.WHITE else GOLD
+                val starColor = if (idx == 0 || idx == 13 || idx == 26 || idx == 39) Color.WHITE else trimGold
                 drawStar(c, (g.col + 0.5f) * cell, (g.row + 0.5f) * cell, cell * 0.28f, cell * 0.12f, starColor)
             }
         }
 
         // Draw directional entry arrows on bridge squares
-        drawArrow(c, 0.5f * cell, 7.5f * cell, cell * 0.24f, 0f, RED_BASE)
-        drawArrow(c, 7.5f * cell, 0.5f * cell, cell * 0.24f, 90f, GREEN_BASE)
-        drawArrow(c, 14.5f * cell, 7.5f * cell, cell * 0.24f, 180f, YELLOW_BASE)
-        drawArrow(c, 7.5f * cell, 14.5f * cell, cell * 0.24f, 270f, BLUE_BASE)
+        drawArrow(c, 0.5f * cell, 7.5f * cell, cell * 0.24f, 0f, redBase)
+        drawArrow(c, 7.5f * cell, 0.5f * cell, cell * 0.24f, 90f, greenBase)
+        drawArrow(c, 14.5f * cell, 7.5f * cell, cell * 0.24f, 180f, yellowBase)
+        drawArrow(c, 7.5f * cell, 14.5f * cell, cell * 0.24f, 270f, blueBase)
 
         // Draw colored home stretches
-        val stretchColors = listOf(RED_LIGHT, GREEN_LIGHT, YELLOW_LIGHT, BLUE_LIGHT)
+        val stretchColors = listOf(redLight, greenLight, yellowLight, blueLight)
         for (seat in 0 until 4) {
             for (g in LudoBoardGeometry.HOME_STRETCHES[seat]) {
                 val rect = RectF(g.col * cell + 2.5f, g.row * cell + 2.5f, (g.col + 1) * cell - 2.5f, (g.row + 1) * cell - 2.5f)
                 paint.style = Paint.Style.FILL
                 paint.color = stretchColors[seat]
                 c.drawRoundRect(rect, 7f, 7f, paint)
-                stroke.color = Color.argb(140, 255, 248, 224)
+                stroke.color = Color.argb(145, 255, 248, 224)
                 stroke.strokeWidth = 2.4f
                 c.drawRoundRect(rect, 7f, 7f, stroke)
             }
         }
 
         // Draw 4 luxurious corner yards
-        drawYard(c, 0f, 0f, cell, RED_BASE, RED_LIGHT, LudoBoardGeometry.YARD_PEDESTALS[0])
-        drawYard(c, 9f * cell, 0f, cell, GREEN_BASE, GREEN_LIGHT, LudoBoardGeometry.YARD_PEDESTALS[1])
-        drawYard(c, 9f * cell, 9f * cell, cell, YELLOW_BASE, YELLOW_LIGHT, LudoBoardGeometry.YARD_PEDESTALS[2])
-        drawYard(c, 0f, 9f * cell, cell, BLUE_BASE, BLUE_LIGHT, LudoBoardGeometry.YARD_PEDESTALS[3])
+        drawYard(c, 0f, 0f, cell, redBase, redLight, trimGold, yardInner, LudoBoardGeometry.YARD_PEDESTALS[0])
+        drawYard(c, 9f * cell, 0f, cell, greenBase, greenLight, trimGold, yardInner, LudoBoardGeometry.YARD_PEDESTALS[1])
+        drawYard(c, 9f * cell, 9f * cell, cell, yellowBase, yellowLight, trimGold, yardInner, LudoBoardGeometry.YARD_PEDESTALS[2])
+        drawYard(c, 0f, 9f * cell, cell, blueBase, blueLight, trimGold, yardInner, LudoBoardGeometry.YARD_PEDESTALS[3])
 
         // Draw center 4-color crown home square (cols 6..9, rows 6..9)
         val cx = 7.5f * cell
@@ -116,27 +135,27 @@ object BoardTextureGenerator {
         val x1 = 9f * cell
         val y1 = 9f * cell
 
-        drawHomeTriangle(c, x0, y0, x0, y1, cx, cy, RED_BASE, RED_LIGHT)
-        drawHomeTriangle(c, x0, y0, x1, y0, cx, cy, GREEN_BASE, GREEN_LIGHT)
-        drawHomeTriangle(c, x1, y0, x1, y1, cx, cy, YELLOW_BASE, YELLOW_LIGHT)
-        drawHomeTriangle(c, x0, y1, x1, y1, cx, cy, BLUE_BASE, BLUE_LIGHT)
+        drawHomeTriangle(c, x0, y0, x0, y1, cx, cy, redBase, redLight)
+        drawHomeTriangle(c, x0, y0, x1, y0, cx, cy, greenBase, greenLight)
+        drawHomeTriangle(c, x1, y0, x1, y1, cx, cy, yellowBase, yellowLight)
+        drawHomeTriangle(c, x0, y1, x1, y1, cx, cy, blueBase, blueLight)
 
         // Gold border around center square & center medallion
-        stroke.color = GOLD
+        stroke.color = trimGold
         stroke.strokeWidth = 5f
         c.drawRect(x0, y0, x1, y1, stroke)
 
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(cx, cy, cell * 0.56f, GOLD_BRIGHT, Color.rgb(168, 120, 32), Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(cx, cy, cell * 0.56f, trimGold, Color.rgb(154, 110, 28), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, cell * 0.44f, paint)
         paint.shader = null
-        stroke.color = Color.rgb(74, 48, 12)
+        stroke.color = borderInk
         stroke.strokeWidth = 3f
         c.drawCircle(cx, cy, cell * 0.44f, stroke)
         drawStar(c, cx, cy, cell * 0.28f, cell * 0.13f, Color.WHITE)
 
         // Crisp inlaid gold hairline border around whole playing surface
-        stroke.color = GOLD
+        stroke.color = trimGold
         stroke.strokeWidth = 8f
         c.drawRect(4f, 4f, size - 4f, size - 4f, stroke)
 
@@ -150,6 +169,8 @@ object BoardTextureGenerator {
         cell: Float,
         baseColor: Int,
         lightColor: Int,
+        trimGold: Int,
+        innerColor: Int,
         pedestals: List<LudoBoardGeometry.GridCell>,
     ) {
         val yardSize = 6f * cell
@@ -161,17 +182,17 @@ object BoardTextureGenerator {
 
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = GOLD
+            color = trimGold
             strokeWidth = 4.5f
         }
         c.drawRoundRect(outer, 18f, 18f, stroke)
 
-        // Recessed ivory inner diamond card
+        // Recessed inner diamond card
         val inset = cell * 0.72f
         val inner = RectF(left + inset, top + inset, left + yardSize - inset, top + yardSize - inset)
-        p.color = Color.rgb(250, 245, 234)
+        p.color = innerColor
         c.drawRoundRect(inner, 24f, 24f, p)
-        stroke.color = Color.argb(140, 184, 140, 50)
+        stroke.color = Color.argb(145, Color.red(trimGold), Color.green(trimGold), Color.blue(trimGold))
         stroke.strokeWidth = 3f
         c.drawRoundRect(inner, 24f, 24f, stroke)
 
@@ -186,7 +207,7 @@ object BoardTextureGenerator {
             stroke.color = baseColor
             stroke.strokeWidth = 6f
             c.drawCircle(px, py, r - 3f, stroke)
-            stroke.color = GOLD
+            stroke.color = trimGold
             stroke.strokeWidth = 2f
             c.drawCircle(px, py, r + 4f, stroke)
         }
@@ -254,13 +275,23 @@ object BoardTextureGenerator {
         c.restore()
     }
 
-    /** 3x2 texture atlas for die faces 1..6 (ivory marble with gold-rimmed recessed pips). */
-    fun createDiceAtlasTexture(): Bitmap {
+    /** 3x2 texture atlas for die faces 1..6 driven by the active DiceThemeSpec. */
+    fun createDiceAtlasTexture(theme: DiceThemeSpec = ThemeCatalog.BUILT_IN_DICE.first()): Bitmap {
         val tile = 256
         val bmp = Bitmap.createBitmap(tile * 3, tile * 2, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val rng = Random(7)
+
+        val faceLight = ThemeCatalog.parseColorSafe(theme.faceLightHex, Color.rgb(255, 252, 244))
+        val faceDark = ThemeCatalog.parseColorSafe(theme.faceDarkHex, Color.rgb(228, 217, 198))
+        val veinColor = ThemeCatalog.parseColorSafe(theme.veinHex, Color.rgb(150, 130, 102))
+        val edgeColor = ThemeCatalog.parseColorSafe(theme.edgeHex, Color.rgb(190, 168, 128))
+        val pipPrimary = ThemeCatalog.parseColorSafe(theme.pipPrimaryHex, Color.rgb(32, 28, 36))
+        val pipPrimaryLight = ThemeCatalog.parseColorSafe(theme.pipPrimaryLightHex, Color.rgb(72, 66, 82))
+        val pipAccent = ThemeCatalog.parseColorSafe(theme.pipAccentHex, RED_BASE)
+        val pipAccentLight = ThemeCatalog.parseColorSafe(theme.pipAccentLightHex, RED_LIGHT)
+        val pipRim = ThemeCatalog.parseColorSafe(theme.pipRimHex, GOLD)
 
         for (face in 1..6) {
             val idx = face - 1
@@ -268,19 +299,19 @@ object BoardTextureGenerator {
             val oy = (idx / 3) * tile
             val rect = RectF(ox.toFloat(), oy.toFloat(), (ox + tile).toFloat(), (oy + tile).toFloat())
 
-            // Warm ivory base gradient
+            // Base radial gradient
             p.shader = RadialGradient(
                 ox + tile * 0.5f, oy + tile * 0.48f, tile * 0.75f,
-                Color.rgb(255, 252, 244),
-                Color.rgb(228, 217, 198),
+                faceLight,
+                faceDark,
                 Shader.TileMode.CLAMP,
             )
             c.drawRect(rect, p)
             p.shader = null
 
-            // Subtle marble veining
+            // Subtle veining
             p.style = Paint.Style.STROKE
-            p.color = Color.argb(26, 150, 130, 102)
+            p.color = Color.argb(38, Color.red(veinColor), Color.green(veinColor), Color.blue(veinColor))
             p.strokeWidth = 3f
             repeat(5) {
                 val path = Path()
@@ -296,7 +327,7 @@ object BoardTextureGenerator {
 
             // Soft beveled edge inset
             p.style = Paint.Style.STROKE
-            p.color = Color.argb(120, 190, 168, 128)
+            p.color = Color.argb(145, Color.red(edgeColor), Color.green(edgeColor), Color.blue(edgeColor))
             p.strokeWidth = 10f
             c.drawRoundRect(
                 RectF(ox + 12f, oy + 12f, ox + tile - 12f, oy + tile - 12f),
@@ -305,8 +336,8 @@ object BoardTextureGenerator {
 
             // Recessed pips
             val pipR = if (face == 1) tile * 0.125f else tile * 0.088f
-            val pipColor = if (face == 1 || face == 4) RED_BASE else Color.rgb(32, 28, 36)
-            val pipHighlight = if (face == 1 || face == 4) RED_LIGHT else Color.rgb(72, 66, 82)
+            val pipColor = if (face == 1 || face == 4) pipAccent else pipPrimary
+            val pipHighlight = if (face == 1 || face == 4) pipAccentLight else pipPrimaryLight
             val lo = 0.28f; val mid = 0.50f; val hi = 0.72f
             val coords = when (face) {
                 1 -> listOf(mid to mid)
@@ -319,11 +350,9 @@ object BoardTextureGenerator {
             for ((u, v) in coords) {
                 val px = ox + u * tile
                 val py = oy + v * tile
-                // Gold recessed rim
                 p.style = Paint.Style.FILL
-                p.color = GOLD
+                p.color = pipRim
                 c.drawCircle(px, py, pipR + 3.5f, p)
-                // Inner pip bowl
                 p.shader = RadialGradient(px - pipR * 0.25f, py - pipR * 0.25f, pipR * 1.1f, pipHighlight, pipColor, Shader.TileMode.CLAMP)
                 c.drawCircle(px, py, pipR, p)
                 p.shader = null

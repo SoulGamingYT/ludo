@@ -36,4 +36,40 @@
         <key>maintenance_message</key>
         <value>We're currently improving the game.</value>
     </entry>
+    <entry>
+        <key>content_version</key>
+        <value>1</value>
+    </entry>
+    <entry>
+        <key>content_manifest_url</key>
+        <value></value>
+    </entry>
+    <entry>
+        <key>announcement_enabled</key>
+        <value>false</value>
+    </entry>
+    <entry>
+        <key>announcement_title</key>
+        <value></value>
+    </entry>
+    <entry>
+        <key>announcement_message</key>
+        <value></value>
+    </entry>
+    <entry>
+        <key>event_enabled</key>
+        <value>false</value>
+    </entry>
+    <entry>
+        <key>event_title</key>
+        <value></value>
+    </entry>
+    <entry>
+        <key>event_description</key>
+        <value></value>
+    </entry>
+    <entry>
+        <key>event_image_url</key>
+        <value></value>
+    </entry>
 </defaultsMap>

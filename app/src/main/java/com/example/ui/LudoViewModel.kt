@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AchievementCatalog
 import com.example.data.AdminConfig
 import com.example.data.AvatarFrame
+import com.example.data.BoardThemeSpec
 import com.example.data.CoinRewardSummary
+import com.example.data.DiceThemeSpec
 import com.example.data.EconomyConfig
 import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
 import com.example.data.LudoRepository
 import com.example.data.PresetAvatar
+import com.example.data.ThemeCatalog
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.WeeklyLoginCalendar
@@ -145,6 +148,24 @@ class LudoViewModel(
     private val _achievementStatus = MutableStateFlow<String?>(null)
     val achievementStatus: StateFlow<String?> = _achievementStatus.asStateFlow()
 
+    private val _equippedBoardTheme = MutableStateFlow(ThemeCatalog.DEFAULT_BOARD_ID)
+    val equippedBoardTheme: StateFlow<String> = _equippedBoardTheme.asStateFlow()
+
+    private val _equippedDiceTheme = MutableStateFlow(ThemeCatalog.DEFAULT_DICE_ID)
+    val equippedDiceTheme: StateFlow<String> = _equippedDiceTheme.asStateFlow()
+
+    private val _ownedBoardThemes = MutableStateFlow(setOf(ThemeCatalog.DEFAULT_BOARD_ID))
+    val ownedBoardThemes: StateFlow<Set<String>> = _ownedBoardThemes.asStateFlow()
+
+    private val _ownedDiceThemes = MutableStateFlow(setOf(ThemeCatalog.DEFAULT_DICE_ID))
+    val ownedDiceThemes: StateFlow<Set<String>> = _ownedDiceThemes.asStateFlow()
+
+    private val _purchasingThemeId = MutableStateFlow<String?>(null)
+    val purchasingThemeId: StateFlow<String?> = _purchasingThemeId.asStateFlow()
+
+    private val _themeStatusMessage = MutableStateFlow<String?>(null)
+    val themeStatusMessage: StateFlow<String?> = _themeStatusMessage.asStateFlow()
+
     val economyConfig: StateFlow<EconomyConfig> = repository.observeEconomyConfig()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), EconomyConfig())
 
@@ -225,6 +246,10 @@ class LudoViewModel(
                 _avatarId.value = PresetAvatar.fromId(profile.avatarId).id
                 _avatarFrame.value = AvatarFrame.fromId(profile.avatarFrame).id
                 _customAvatarData.value = profile.customAvatarData
+                _equippedBoardTheme.value = profile.equippedBoardTheme.ifBlank { ThemeCatalog.DEFAULT_BOARD_ID }
+                _equippedDiceTheme.value = profile.equippedDiceTheme.ifBlank { ThemeCatalog.DEFAULT_DICE_ID }
+                _ownedBoardThemes.value = (profile.ownedBoardThemes + ThemeCatalog.DEFAULT_BOARD_ID).toSet()
+                _ownedDiceThemes.value = (profile.ownedDiceThemes + ThemeCatalog.DEFAULT_DICE_ID).toSet()
             }
         }
     }
@@ -235,13 +260,13 @@ class LudoViewModel(
         return todayEpochDay > profile.lastDailyClaimDay
     }
 
-    fun claimDailyBonus() {
+    fun claimDailyBonus(remoteDailyRewards: List<Long> = emptyList()) {
         if (_isClaimingDaily.value) return
         _isClaimingDaily.value = true
         _walletStatusMessage.value = null
         _dailyRewardStatus.value = null
         viewModelScope.launch {
-            val result = repository.claimDailyLoginReward(currentUserId)
+            val result = repository.claimDailyLoginReward(currentUserId, remoteDailyRewards)
             _isClaimingDaily.value = false
             result.onSuccess { (reward, _) ->
                 val dayName = WeeklyLoginCalendar.DAYS[WeeklyLoginCalendar.dayIndexMonToSun()].fullName
@@ -255,6 +280,58 @@ class LudoViewModel(
                 _dailyRewardStatus.value = msg
             }
         }
+    }
+
+    fun buyOrEquipBoardTheme(theme: BoardThemeSpec) {
+        if (_purchasingThemeId.value != null) return
+        val key = "board_${theme.id}"
+        _purchasingThemeId.value = key
+        _themeStatusMessage.value = null
+        val alreadyOwned = theme.isFree || theme.id in _ownedBoardThemes.value
+        viewModelScope.launch {
+            val result = repository.purchaseAndEquipBoardTheme(currentUserId, theme)
+            _purchasingThemeId.value = null
+            result.onSuccess {
+                _ownedBoardThemes.value = _ownedBoardThemes.value + theme.id
+                _equippedBoardTheme.value = theme.id
+                _themeStatusMessage.value = if (alreadyOwned) {
+                    "${theme.name} board equipped!"
+                } else {
+                    "${theme.name} unlocked and equipped!"
+                }
+                if (!alreadyOwned) _coinRewardTick.value += 1
+            }.onFailure { err ->
+                _themeStatusMessage.value = err.message ?: "Could not equip ${theme.name}."
+            }
+        }
+    }
+
+    fun buyOrEquipDiceTheme(theme: DiceThemeSpec) {
+        if (_purchasingThemeId.value != null) return
+        val key = "dice_${theme.id}"
+        _purchasingThemeId.value = key
+        _themeStatusMessage.value = null
+        val alreadyOwned = theme.isFree || theme.id in _ownedDiceThemes.value
+        viewModelScope.launch {
+            val result = repository.purchaseAndEquipDiceTheme(currentUserId, theme)
+            _purchasingThemeId.value = null
+            result.onSuccess {
+                _ownedDiceThemes.value = _ownedDiceThemes.value + theme.id
+                _equippedDiceTheme.value = theme.id
+                _themeStatusMessage.value = if (alreadyOwned) {
+                    "${theme.name} dice equipped!"
+                } else {
+                    "${theme.name} unlocked and equipped!"
+                }
+                if (!alreadyOwned) _coinRewardTick.value += 1
+            }.onFailure { err ->
+                _themeStatusMessage.value = err.message ?: "Could not equip ${theme.name}."
+            }
+        }
+    }
+
+    fun clearThemeStatus() {
+        _themeStatusMessage.value = null
     }
 
     fun claimAchievement(achievementId: String) {

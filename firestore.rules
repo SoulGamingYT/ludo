@@ -39,6 +39,10 @@ service cloud.firestore {
              (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 32)) &&
              (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 32)) &&
              (!('customAvatarData' in data) || (data.customAvatarData is string && data.customAvatarData.size() <= 32000)) &&
+             (!('equippedBoardTheme' in data) || (data.equippedBoardTheme is string && data.equippedBoardTheme.size() <= 32)) &&
+             (!('equippedDiceTheme' in data) || (data.equippedDiceTheme is string && data.equippedDiceTheme.size() <= 32)) &&
+             (!('ownedBoardThemes' in data) || (data.ownedBoardThemes is list && data.ownedBoardThemes.size() <= 60)) &&
+             (!('ownedDiceThemes' in data) || (data.ownedDiceThemes is list && data.ownedDiceThemes.size() <= 60)) &&
              (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 100000000)) &&
              (!('totalCoinsEarned' in data) || (data.totalCoinsEarned is int && data.totalCoinsEarned >= 0 && data.totalCoinsEarned <= 1000000000)) &&
              (!('lastDailyClaimDay' in data) || (data.lastDailyClaimDay is int && data.lastDailyClaimDay >= 0)) &&
@@ -95,7 +99,11 @@ service cloud.firestore {
               inc.lastDailyClaimDay == ex.lastDailyClaimDay ||
               inc.lastDailyClaimDay > ex.lastDailyClaimDay) &&
              (!('claimedAchievements' in inc) || !('claimedAchievements' in ex) ||
-              inc.claimedAchievements.hasAll(ex.claimedAchievements));
+              inc.claimedAchievements.hasAll(ex.claimedAchievements)) &&
+             (!('ownedBoardThemes' in inc) || !('ownedBoardThemes' in ex) ||
+              inc.ownedBoardThemes.hasAll(ex.ownedBoardThemes)) &&
+             (!('ownedDiceThemes' in inc) || !('ownedDiceThemes' in ex) ||
+              inc.ownedDiceThemes.hasAll(ex.ownedDiceThemes));
     }
 
     function isValidEconomyConfig(data) {
@@ -273,6 +281,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'email', 'title', 'bio', 'characterLook',
                          'avatarId', 'avatarFrame', 'customAvatarData',
+                         'equippedBoardTheme', 'equippedDiceTheme', 'ownedBoardThemes', 'ownedDiceThemes',
                          'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
                          'weeklyRewardWeekId', 'weeklyClaimedDays', 'loginStreakDays',
                          'claimedAchievements',
@@ -294,6 +303,7 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'displayName', 'email', 'title', 'bio', 'characterLook',
                              'avatarId', 'avatarFrame', 'customAvatarData',
+                             'equippedBoardTheme', 'equippedDiceTheme', 'ownedBoardThemes', 'ownedDiceThemes',
                              'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
                              'weeklyRewardWeekId', 'weeklyClaimedDays', 'loginStreakDays',
                              'claimedAchievements',

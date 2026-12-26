@@ -63,6 +63,69 @@
       },
       "description": "Message displayed on the full-screen maintenance screen.",
       "valueType": "STRING"
+    },
+    "content_version": {
+      "defaultValue": {
+        "value": "1"
+      },
+      "description": "Remote in-game content manifest version. Increment when publishing new themes, banners, or configs.",
+      "valueType": "NUMBER"
+    },
+    "content_manifest_url": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Direct HTTPS URL to the hosted remote_content_manifest.json file (e.g. Firebase Storage download URL).",
+      "valueType": "STRING"
+    },
+    "announcement_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "When true, displays the remote announcement banner/popup inside the Lobby.",
+      "valueType": "BOOLEAN"
+    },
+    "announcement_title": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Title text for the remote in-game announcement.",
+      "valueType": "STRING"
+    },
+    "announcement_message": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Body text for the remote in-game announcement.",
+      "valueType": "STRING"
+    },
+    "event_enabled": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "When true, displays the featured live event banner in the Lobby.",
+      "valueType": "BOOLEAN"
+    },
+    "event_title": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Featured live event title displayed inside the Lobby.",
+      "valueType": "STRING"
+    },
+    "event_description": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Short description displayed on the live event banner.",
+      "valueType": "STRING"
+    },
+    "event_image_url": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "HTTPS image URL (PNG/JPG/WEBP) displayed on the featured live event banner.",
+      "valueType": "STRING"
     }
   }
 }

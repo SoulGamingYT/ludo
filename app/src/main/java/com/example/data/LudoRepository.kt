@@ -300,6 +300,10 @@ class LudoRepository(
                     "avatarId" to PresetAvatar.INITIAL.id,
                     "avatarFrame" to AvatarFrame.CLASSIC_GOLD.id,
                     "customAvatarData" to "",
+                    "equippedBoardTheme" to ThemeCatalog.DEFAULT_BOARD_ID,
+                    "equippedDiceTheme" to ThemeCatalog.DEFAULT_DICE_ID,
+                    "ownedBoardThemes" to listOf(ThemeCatalog.DEFAULT_BOARD_ID),
+                    "ownedDiceThemes" to listOf(ThemeCatalog.DEFAULT_DICE_ID),
                     "coins" to startingCoins.coerceIn(0L, 5000L),
                     "totalCoinsEarned" to 0L,
                     "lastDailyClaimDay" to 0L,
@@ -329,6 +333,10 @@ class LudoRepository(
                 if (!snap.contains("avatarId")) updates["avatarId"] = PresetAvatar.INITIAL.id
                 if (!snap.contains("avatarFrame")) updates["avatarFrame"] = AvatarFrame.CLASSIC_GOLD.id
                 if (!snap.contains("customAvatarData")) updates["customAvatarData"] = ""
+                if (!snap.contains("equippedBoardTheme")) updates["equippedBoardTheme"] = ThemeCatalog.DEFAULT_BOARD_ID
+                if (!snap.contains("equippedDiceTheme")) updates["equippedDiceTheme"] = ThemeCatalog.DEFAULT_DICE_ID
+                if (!snap.contains("ownedBoardThemes")) updates["ownedBoardThemes"] = listOf(ThemeCatalog.DEFAULT_BOARD_ID)
+                if (!snap.contains("ownedDiceThemes")) updates["ownedDiceThemes"] = listOf(ThemeCatalog.DEFAULT_DICE_ID)
                 if (!snap.contains("weeklyRewardWeekId")) updates["weeklyRewardWeekId"] = 0L
                 if (!snap.contains("weeklyClaimedDays")) updates["weeklyClaimedDays"] = emptyList<Long>()
                 if (!snap.contains("loginStreakDays")) updates["loginStreakDays"] = 0L
@@ -349,13 +357,16 @@ class LudoRepository(
     }
 
     /** Unified Monday-to-Sunday daily login reward claim transaction (prevents double claiming across UI surfaces). */
-    suspend fun claimDailyLoginReward(uid: String): Result<Pair<Long, Long>> {
+    suspend fun claimDailyLoginReward(
+        uid: String,
+        remoteDailyRewards: List<Long> = emptyList(),
+    ): Result<Pair<Long, Long>> {
         val path = "users/$uid"
         val now = System.currentTimeMillis()
         val todayEpochDay = WeeklyLoginCalendar.calendarEpochDay(now)
         val currentWeekId = WeeklyLoginCalendar.weekIdFor(now)
         val dayIndex = WeeklyLoginCalendar.dayIndexMonToSun(now)
-        val rewardCoins = WeeklyLoginCalendar.rewardForDay(dayIndex)
+        val rewardCoins = WeeklyLoginCalendar.rewardForDay(dayIndex, remoteDailyRewards)
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Active user changed." }
@@ -441,6 +452,84 @@ class LudoRepository(
                         "coins" to nextCoins,
                         "totalCoinsEarned" to curEarned + def.rewardCoins,
                         "claimedAchievements" to updatedClaims,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                nextCoins
+            }.await()
+            syncLeaderboardEntry(uid)
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Atomically purchases (if locked) and equips a Board theme using Gold Coins. */
+    suspend fun purchaseAndEquipBoardTheme(uid: String, theme: BoardThemeSpec): Result<Long> =
+        transactThemePurchase(
+            uid = uid,
+            themeId = theme.id,
+            priceCoins = theme.priceCoins.coerceAtLeast(0L),
+            defaultId = ThemeCatalog.DEFAULT_BOARD_ID,
+            ownedField = "ownedBoardThemes",
+            equippedField = "equippedBoardTheme",
+            themeLabel = theme.name,
+        )
+
+    /** Atomically purchases (if locked) and equips a Dice theme using Gold Coins. */
+    suspend fun purchaseAndEquipDiceTheme(uid: String, theme: DiceThemeSpec): Result<Long> =
+        transactThemePurchase(
+            uid = uid,
+            themeId = theme.id,
+            priceCoins = theme.priceCoins.coerceAtLeast(0L),
+            defaultId = ThemeCatalog.DEFAULT_DICE_ID,
+            ownedField = "ownedDiceThemes",
+            equippedField = "equippedDiceTheme",
+            themeLabel = theme.name,
+        )
+
+    private suspend fun transactThemePurchase(
+        uid: String,
+        themeId: String,
+        priceCoins: Long,
+        defaultId: String,
+        ownedField: String,
+        equippedField: String,
+        themeLabel: String,
+    ): Result<Long> {
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed." }
+            val ref = db.collection("users").document(uid)
+            val newBalance = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val curCoins = snap.getLong("coins") ?: 1000L
+                val existingOwned = (snap.get(ownedField) as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    .orEmpty()
+                    .toMutableSet()
+                existingOwned.add(defaultId)
+
+                val alreadyOwned = priceCoins <= 0L || themeId in existingOwned
+                val nextCoins = if (alreadyOwned) {
+                    curCoins
+                } else {
+                    if (curCoins < priceCoins) {
+                        throw IllegalStateException("Need ${priceCoins} Gold Coins for $themeLabel (you have $curCoins).")
+                    }
+                    curCoins - priceCoins
+                }
+                existingOwned.add(themeId)
+                tx.update(
+                    ref,
+                    mapOf(
+                        "coins" to nextCoins,
+                        ownedField to existingOwned.toList().take(60),
+                        equippedField to themeId.take(32),
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )

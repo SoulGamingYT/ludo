@@ -31,8 +31,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.content.ContentSyncState
+import com.example.content.RemoteContentConfig
+import com.example.content.RemoteContentManager
+import com.example.content.RemoteContentManifest
 import com.example.data.CoinRewardSummary
 import com.example.data.LudoRepository
+import com.example.data.ThemeCatalog
 import com.example.data.UiState
 import com.example.data.attemptAutoSignIn
 import com.example.data.isFirebaseConfigured
@@ -61,8 +66,10 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -157,10 +164,17 @@ private fun AppNavigation() {
         }
     }
 
-    // Check Firebase Remote Config on app launch.
-    LaunchedEffect(updateManager, firebaseReady) {
+    val remoteContentManager = remember(context) { RemoteContentManager(context) }
+    val remoteContentConfig by remoteContentManager.remoteConfig.collectAsStateWithLifecycle()
+    val remoteManifest by remoteContentManager.activeManifest.collectAsStateWithLifecycle()
+    val contentSyncState by remoteContentManager.syncState.collectAsStateWithLifecycle()
+    val contentAssetRevision by remoteContentManager.assetRevision.collectAsStateWithLifecycle()
+
+    // Check Firebase Remote Config on app launch, then inspect remote content manifest (reusing activated RC).
+    LaunchedEffect(updateManager, remoteContentManager, firebaseReady) {
         if (firebaseReady) {
             updateManager.checkForUpdates()
+            remoteContentManager.checkForRemoteContent(fetchRemoteConfigFirst = false)
         }
     }
 
@@ -208,6 +222,15 @@ private fun AppNavigation() {
                             currentUserId = uid,
                             currentUserEmail = email,
                             initialDisplayName = displayName,
+                            remoteContentManager = remoteContentManager,
+                            remoteContentConfig = remoteContentConfig,
+                            remoteManifest = remoteManifest,
+                            contentSyncState = contentSyncState,
+                            contentAssetRevision = contentAssetRevision,
+                            onDownloadRemoteContent = {
+                                scope.launch { remoteContentManager.downloadPendingContent() }
+                            },
+                            onDismissContentNotification = { remoteContentManager.dismissNotification() },
                             onSignOut = {
                                 signOutGoogle(credentialManager, scope) {
                                     currentUser = null
@@ -488,6 +511,13 @@ private fun AuthenticatedLudoHost(
     currentUserId: String,
     currentUserEmail: String,
     initialDisplayName: String,
+    remoteContentManager: RemoteContentManager,
+    remoteContentConfig: RemoteContentConfig,
+    remoteManifest: RemoteContentManifest,
+    contentSyncState: ContentSyncState,
+    contentAssetRevision: Int,
+    onDownloadRemoteContent: () -> Unit,
+    onDismissContentNotification: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val viewModel: LudoViewModel = viewModel(
@@ -545,6 +575,12 @@ private fun AuthenticatedLudoHost(
     val avatarId by viewModel.avatarId.collectAsStateWithLifecycle()
     val avatarFrame by viewModel.avatarFrame.collectAsStateWithLifecycle()
     val customAvatarData by viewModel.customAvatarData.collectAsStateWithLifecycle()
+    val equippedBoardTheme by viewModel.equippedBoardTheme.collectAsStateWithLifecycle()
+    val equippedDiceTheme by viewModel.equippedDiceTheme.collectAsStateWithLifecycle()
+    val ownedBoardThemes by viewModel.ownedBoardThemes.collectAsStateWithLifecycle()
+    val ownedDiceThemes by viewModel.ownedDiceThemes.collectAsStateWithLifecycle()
+    val purchasingThemeId by viewModel.purchasingThemeId.collectAsStateWithLifecycle()
+    val themeStatusMessage by viewModel.themeStatusMessage.collectAsStateWithLifecycle()
     val cameraResetTick by viewModel.cameraResetTick.collectAsStateWithLifecycle()
 
     val soundAndHaptics = remember(context) { SoundAndHaptics(context) }
@@ -600,6 +636,20 @@ private fun AuthenticatedLudoHost(
     val canAct = viewModel.canCurrentUserAct()
     val canRollNow = viewModel.canRollNow()
     val legalMoves = viewModel.currentLegalMoves()
+
+    // Apply equipped Board & Dice themes (including cached remote artwork if downloaded) live to the 3D scene
+    LaunchedEffect(equippedBoardTheme, equippedDiceTheme, remoteManifest, contentAssetRevision) {
+        val boardSpec = ThemeCatalog.findBoard(equippedBoardTheme, remoteManifest.boardThemes)
+        val diceSpec = ThemeCatalog.findDice(equippedDiceTheme, remoteManifest.diceThemes)
+        val (remoteBoardBmp, remoteDiceBmp) = withContext(Dispatchers.IO) {
+            remoteContentManager.loadCachedBoardBitmap(boardSpec.id) to
+                remoteContentManager.loadCachedDiceBitmap(diceSpec.id)
+        }
+        glView.queueEvent {
+            renderer.applyBoardTheme(boardSpec, remoteBoardBmp)
+            renderer.applyDiceTheme(diceSpec, remoteDiceBmp)
+        }
+    }
 
     LaunchedEffect(gameState, legalMoves, canRollNow, isMenuPreview) {
         glView.queueEvent {
@@ -657,7 +707,7 @@ private fun AuthenticatedLudoHost(
                     onJoinByCode = viewModel::joinRoomByCode,
                     onStartLocalMatch = viewModel::startLocalMatch,
                     onSaveProfile = viewModel::updateProfile,
-                    onClaimDailyBonus = viewModel::claimDailyBonus,
+                    onClaimDailyBonus = { viewModel.claimDailyBonus(remoteManifest.dailyRewardCoins) },
                     onClearWalletStatus = viewModel::clearWalletStatus,
                     onClearDailyRewardStatus = viewModel::clearDailyRewardStatus,
                     onClaimAchievement = viewModel::claimAchievement,
@@ -667,6 +717,20 @@ private fun AuthenticatedLudoHost(
                     onAdminSaveEconomy = viewModel::adminSaveEconomy,
                     onDismissError = viewModel::dismissError,
                     onSignOut = onSignOut,
+                    remoteContentConfig = remoteContentConfig,
+                    remoteManifest = remoteManifest,
+                    contentSyncState = contentSyncState,
+                    equippedBoardTheme = equippedBoardTheme,
+                    equippedDiceTheme = equippedDiceTheme,
+                    ownedBoardThemes = ownedBoardThemes,
+                    ownedDiceThemes = ownedDiceThemes,
+                    purchasingThemeId = purchasingThemeId,
+                    themeStatusMessage = themeStatusMessage,
+                    onDownloadRemoteContent = onDownloadRemoteContent,
+                    onDismissContentNotification = onDismissContentNotification,
+                    onBuyOrEquipBoardTheme = viewModel::buyOrEquipBoardTheme,
+                    onBuyOrEquipDiceTheme = viewModel::buyOrEquipDiceTheme,
+                    onClearThemeStatus = viewModel::clearThemeStatus,
                 )
             }
 

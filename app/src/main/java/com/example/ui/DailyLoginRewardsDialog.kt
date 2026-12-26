@@ -73,10 +73,12 @@ fun DailyLoginRewardsDialog(
     statusMessage: String?,
     onClaimToday: () -> Unit,
     onDismiss: () -> Unit,
+    remoteDailyRewards: List<Long> = emptyList(),
 ) {
     val now = remember { System.currentTimeMillis() }
     val currentWeekId = remember(now) { WeeklyLoginCalendar.weekIdFor(now) }
     val todayIndex = remember(now) { WeeklyLoginCalendar.dayIndexMonToSun(now) }
+    val effectiveDays = remember(remoteDailyRewards) { WeeklyLoginCalendar.daysWithOverrides(remoteDailyRewards) }
     val claimedDays = remember(profile?.weeklyRewardWeekId, profile?.weeklyClaimedDays, currentWeekId) {
         WeeklyLoginCalendar.effectiveClaimedDays(
             storedWeekId = profile?.weeklyRewardWeekId ?: 0L,
@@ -85,7 +87,7 @@ fun DailyLoginRewardsDialog(
         )
     }
     val streak = profile?.loginStreakDays ?: 0L
-    val todayReward = WeeklyLoginCalendar.rewardForDay(todayIndex)
+    val todayReward = effectiveDays.getOrNull(todayIndex)?.rewardCoins ?: WeeklyLoginCalendar.rewardForDay(todayIndex)
     val weekTotalClaimed = claimedDays.size
 
     Dialog(
@@ -187,7 +189,7 @@ fun DailyLoginRewardsDialog(
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
-                                        text = "Resets every Monday · Sunday pays 1,000 Coins!",
+                                        text = "Resets every Monday · Sunday pays ${formatCoins(effectiveDays[6].rewardCoins)} Coins!",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MutedIvory,
                                     )
@@ -210,7 +212,7 @@ fun DailyLoginRewardsDialog(
                     }
 
                     // Mon - Sat Grid (2 rows of 3)
-                    val weekDays = WeeklyLoginCalendar.DAYS.take(6)
+                    val weekDays = effectiveDays.take(6)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         weekDays.chunked(3).forEach { rowDays ->
                             Row(
@@ -233,7 +235,7 @@ fun DailyLoginRewardsDialog(
 
                     // Sunday Jackpot Card
                     SundayJackpotCard(
-                        day = WeeklyLoginCalendar.DAYS[6],
+                        day = effectiveDays[6],
                         isClaimed = 6 in claimedDays,
                         isToday = todayIndex == 6,
                         canClaim = canClaimToday && todayIndex == 6,

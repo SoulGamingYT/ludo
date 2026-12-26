@@ -6,6 +6,9 @@ import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.SystemClock
+import com.example.data.BoardThemeSpec
+import com.example.data.DiceThemeSpec
+import com.example.data.ThemeCatalog
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -161,14 +164,38 @@ class LudoRenderer(
     private val whiteRgb = floatArrayOf(1f, 1f, 1f, 1f)
     private val walnutTint = floatArrayOf(0.88f, 0.76f, 0.66f, 1f)
     private val espressoTint = floatArrayOf(0.24f, 0.16f, 0.13f, 1f)
-    private val parlorWallRgba = floatArrayOf(0.24f, 0.11f, 0.13f, 1f) // Deep royal burgundy velvet walls
+    private var parlorWallRgba = floatArrayOf(0.24f, 0.11f, 0.13f, 1f) // Deep royal burgundy velvet walls
     private val wainscotTint = floatArrayOf(0.36f, 0.23f, 0.17f, 1f)
-    private val velvetCarpetRgba = floatArrayOf(0.08f, 0.28f, 0.21f, 1f) // Classic emerald casino baize rug
-    private val tableFeltRgba = floatArrayOf(0.11f, 0.29f, 0.22f, 1f)
-    private val warmBrassRgba = floatArrayOf(0.90f, 0.71f, 0.28f, 1f)
+    private var velvetCarpetRgba = floatArrayOf(0.08f, 0.28f, 0.21f, 1f) // Classic emerald casino baize rug
+    private var tableFeltRgba = floatArrayOf(0.11f, 0.29f, 0.22f, 1f)
+    private var warmBrassRgba = floatArrayOf(0.90f, 0.71f, 0.28f, 1f)
     private val sconceGlowRgba = floatArrayOf(1.0f, 0.86f, 0.56f, 1f)
     private val pillarDarkRgba = floatArrayOf(0.28f, 0.18f, 0.14f, 1f)
     private val ambientMoteRgba = floatArrayOf(1.0f, 0.88f, 0.55f, 1f)
+
+    // Live theme hot-swap state (written from GL queueEvent or main thread, consumed in onDrawFrame)
+    @Volatile private var activeBoardTheme: BoardThemeSpec = ThemeCatalog.BUILT_IN_BOARDS.first()
+    @Volatile private var activeDiceTheme: DiceThemeSpec = ThemeCatalog.BUILT_IN_DICE.first()
+    @Volatile private var boardThemeDirty = false
+    @Volatile private var diceThemeDirty = false
+    @Volatile private var pendingBoardBitmap: Bitmap? = null
+    @Volatile private var pendingDiceBitmap: Bitmap? = null
+
+    fun applyBoardTheme(theme: BoardThemeSpec, remoteBitmap: Bitmap? = null) {
+        activeBoardTheme = theme
+        pendingBoardBitmap = remoteBitmap
+        tableFeltRgba = ThemeCatalog.parseColorFloatRgba(theme.tableFeltHex, floatArrayOf(0.11f, 0.29f, 0.22f, 1f))
+        velvetCarpetRgba = ThemeCatalog.parseColorFloatRgba(theme.carpetHex, floatArrayOf(0.08f, 0.28f, 0.21f, 1f))
+        parlorWallRgba = ThemeCatalog.parseColorFloatRgba(theme.wallHex, floatArrayOf(0.24f, 0.11f, 0.13f, 1f))
+        warmBrassRgba = ThemeCatalog.parseColorFloatRgba(theme.trimGoldHex, floatArrayOf(0.90f, 0.71f, 0.28f, 1f))
+        boardThemeDirty = true
+    }
+
+    fun applyDiceTheme(theme: DiceThemeSpec, remoteBitmap: Bitmap? = null) {
+        activeDiceTheme = theme
+        pendingDiceBitmap = remoteBitmap
+        diceThemeDirty = true
+    }
 
     init {
         dicePhysics.placeRest(Vec3(0f, DicePhysicsEngine.HALF_SIZE, 0f), 6)
@@ -408,9 +435,19 @@ class LudoRenderer(
         accentPedestalMesh = MeshBuilder.buildBoxMesh(2.4f, 6.2f, 2.4f, 1f)
         accentCapMesh = MeshBuilder.buildBoxMesh(2.85f, 0.36f, 2.85f, 1f)
 
-        // Procedural textures
-        boardTexId = uploadTexture(BoardTextureGenerator.createBoardTexture(), repeat = false)
-        diceTexId = uploadTexture(BoardTextureGenerator.createDiceAtlasTexture(), repeat = false)
+        // Procedural textures (respects any theme already selected before surface creation)
+        val initialBoardBmp = pendingBoardBitmap?.takeIf { !it.isRecycled }
+            ?: BoardTextureGenerator.createBoardTexture(activeBoardTheme)
+        pendingBoardBitmap = null
+        boardThemeDirty = false
+        boardTexId = uploadTexture(initialBoardBmp, repeat = false)
+
+        val initialDiceBmp = pendingDiceBitmap?.takeIf { !it.isRecycled }
+            ?: BoardTextureGenerator.createDiceAtlasTexture(activeDiceTheme)
+        pendingDiceBitmap = null
+        diceThemeDirty = false
+        diceTexId = uploadTexture(initialDiceBmp, repeat = false)
+
         walnutTexId = uploadTexture(BoardTextureGenerator.createWalnutTexture(), repeat = true)
         shadowTexId = uploadTexture(BoardTextureGenerator.createContactShadowTexture(), repeat = false)
         haloTexId = uploadTexture(BoardTextureGenerator.createHaloRingTexture(), repeat = false)
@@ -432,6 +469,24 @@ class LudoRenderer(
         val dt = ((now - lastFrameMs) / 1000f).coerceIn(0.001f, 0.05f)
         lastFrameMs = now
         elapsedSec += dt
+
+        // Apply any queued board or dice theme texture swaps cleanly on the GL thread
+        if (boardThemeDirty) {
+            boardThemeDirty = false
+            val bmp = pendingBoardBitmap?.takeIf { !it.isRecycled }
+                ?: BoardTextureGenerator.createBoardTexture(activeBoardTheme)
+            pendingBoardBitmap = null
+            if (boardTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(boardTexId), 0)
+            boardTexId = uploadTexture(bmp, repeat = false)
+        }
+        if (diceThemeDirty) {
+            diceThemeDirty = false
+            val bmp = pendingDiceBitmap?.takeIf { !it.isRecycled }
+                ?: BoardTextureGenerator.createDiceAtlasTexture(activeDiceTheme)
+            pendingDiceBitmap = null
+            if (diceTexId != 0) GLES20.glDeleteTextures(1, intArrayOf(diceTexId), 0)
+            diceTexId = uploadTexture(bmp, repeat = false)
+        }
 
         updateSimulation(dt)
         updateCamera(dt)
