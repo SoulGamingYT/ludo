@@ -3,8 +3,10 @@ package com.example
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -45,8 +47,13 @@ import com.example.ui.AuthScreen
 import com.example.ui.GameHudOverlay
 import com.example.ui.LobbyScreen
 import com.example.ui.LudoViewModel
+import com.example.ui.MaintenanceScreen
+import com.example.ui.UpdatePromptDialog
 import com.example.ui.WaitingRoomScreen
 import com.example.ui.theme.Ludo3DTheme
+import com.example.update.ApkDownloadState
+import com.example.update.AppUpdateManager
+import com.example.update.UpdateGateState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -108,42 +115,139 @@ private fun AppNavigation() {
         }
     }
 
-    val user = currentUser
-    when {
-        !firebaseReady && playOfflineWithoutFirebase -> {
-            OfflineLudoHost(onExit = { playOfflineWithoutFirebase = false })
-        }
+    val updateManager = remember(context) { AppUpdateManager(context) }
+    val updateGateState by updateManager.gateState.collectAsStateWithLifecycle()
+    val downloadState by updateManager.downloadState.collectAsStateWithLifecycle()
+    val isCheckingUpdate by updateManager.isChecking.collectAsStateWithLifecycle()
+    var pendingInstallPath by remember { mutableStateOf<String?>(null) }
 
-        user == null -> {
-            AuthScreen(
-                isFirebaseConfigured = firebaseReady,
-                onAuthSuccess = {
-                    if (firebaseReady) currentUser = Firebase.auth.currentUser
-                },
-                onPlayOffline = if (!firebaseReady) {
-                    { playOfflineWithoutFirebase = true }
-                } else {
-                    null
-                },
-            )
-        }
+    val installerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        pendingInstallPath?.let { path -> updateManager.markInstallReturned(path) }
+    }
 
-        else -> {
-            val uid = user.uid
-            val email = user.email.orEmpty()
-            val displayName = user.displayName ?: email.substringBefore("@").ifBlank { "Player" }
-            key(uid) {
-                AuthenticatedLudoHost(
-                    currentUserId = uid,
-                    currentUserEmail = email,
-                    initialDisplayName = displayName,
-                    onSignOut = {
-                        signOutGoogle(credentialManager, scope) {
-                            currentUser = null
-                        }
-                    },
-                )
+    fun launchInstaller(apkPath: String) {
+        if (!updateManager.canRequestPackageInstalls()) {
+            updateManager.refreshPermissionStateAfterSettings()
+            return
+        }
+        updateManager.createInstallApkIntent(apkPath).onSuccess { intent ->
+            pendingInstallPath = apkPath
+            try {
+                installerLauncher.launch(intent)
+            } catch (e: Exception) {
+                updateManager.setDownloadError(e.message ?: "Could not open Android package installer.")
             }
+        }.onFailure { err ->
+            updateManager.setDownloadError(err.message ?: "Could not prepare update installer.")
+        }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        updateManager.refreshPermissionStateAfterSettings()
+        val ready = updateManager.downloadState.value as? ApkDownloadState.ReadyToInstall
+        if (ready != null && updateManager.canRequestPackageInstalls()) {
+            launchInstaller(ready.apkPath)
+        }
+    }
+
+    // Check Firebase Remote Config on app launch.
+    LaunchedEffect(updateManager, firebaseReady) {
+        if (firebaseReady) {
+            updateManager.checkForUpdates()
+        }
+    }
+
+    // Maintenance mode takes top priority and blocks the entire game.
+    val currentGate = updateGateState
+    if (currentGate is UpdateGateState.Maintenance) {
+        MaintenanceScreen(
+            message = currentGate.message,
+            isChecking = isCheckingUpdate,
+            onRetry = { scope.launch { updateManager.checkForUpdates() } },
+        )
+        return
+    }
+
+    val user = currentUser
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Hide underlying game UI completely during mandatory updates so it cannot be bypassed.
+        val blockGameplay = currentGate is UpdateGateState.UpdateAvailable && currentGate.isMandatory
+        if (!blockGameplay) {
+            when {
+                !firebaseReady && playOfflineWithoutFirebase -> {
+                    OfflineLudoHost(onExit = { playOfflineWithoutFirebase = false })
+                }
+
+                user == null -> {
+                    AuthScreen(
+                        isFirebaseConfigured = firebaseReady,
+                        onAuthSuccess = {
+                            if (firebaseReady) currentUser = Firebase.auth.currentUser
+                        },
+                        onPlayOffline = if (!firebaseReady) {
+                            { playOfflineWithoutFirebase = true }
+                        } else {
+                            null
+                        },
+                    )
+                }
+
+                else -> {
+                    val uid = user.uid
+                    val email = user.email.orEmpty()
+                    val displayName = user.displayName ?: email.substringBefore("@").ifBlank { "Player" }
+                    key(uid) {
+                        AuthenticatedLudoHost(
+                            currentUserId = uid,
+                            currentUserEmail = email,
+                            initialDisplayName = displayName,
+                            onSignOut = {
+                                signOutGoogle(credentialManager, scope) {
+                                    currentUser = null
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (currentGate is UpdateGateState.UpdateAvailable) {
+            UpdatePromptDialog(
+                state = currentGate,
+                downloadState = downloadState,
+                onUpdateNow = {
+                    val url = currentGate.config.downloadUrl
+                    if (url.isBlank()) {
+                        updateManager.setDownloadError(context.getString(R.string.update_missing_url))
+                    } else {
+                        scope.launch {
+                            val result = updateManager.downloadUpdateApk(url)
+                            result.onSuccess { file ->
+                                if (updateManager.canRequestPackageInstalls()) {
+                                    launchInstaller(file.absolutePath)
+                                }
+                            }
+                        }
+                    }
+                },
+                onInstallApk = { apkPath -> launchInstaller(apkPath) },
+                onOpenUnknownSourcesSettings = {
+                    val settingsIntent = updateManager.createUnknownSourcesSettingsIntent()
+                    if (settingsIntent != null) {
+                        try {
+                            unknownSourcesLauncher.launch(settingsIntent)
+                        } catch (e: Exception) {
+                            updateManager.setDownloadError("Open Android Settings → Install unknown apps to allow this update.")
+                        }
+                    }
+                },
+                onLater = { updateManager.dismissOptionalUpdate() },
+            )
         }
     }
 }
@@ -383,6 +487,7 @@ private fun AuthenticatedLudoHost(
     val activeMatch by viewModel.activeMatch.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val openLobbiesState by viewModel.openLobbies.collectAsStateWithLifecycle()
+    val leaderboardState by viewModel.leaderboard.collectAsStateWithLifecycle()
     val economyConfig by viewModel.economyConfig.collectAsStateWithLifecycle()
     val adminUsersState by viewModel.adminUsers.collectAsStateWithLifecycle()
     val adminMatchesState by viewModel.adminMatches.collectAsStateWithLifecycle()
@@ -390,6 +495,7 @@ private fun AuthenticatedLudoHost(
     val walletStatusMessage by viewModel.walletStatusMessage.collectAsStateWithLifecycle()
     val lastRewardSummary by viewModel.lastRewardSummary.collectAsStateWithLifecycle()
     val preferredCount by viewModel.preferredPlayerCount.collectAsStateWithLifecycle()
+    val selectedEntryFee by viewModel.selectedEntryFee.collectAsStateWithLifecycle()
     val selectedRules by viewModel.selectedRules.collectAsStateWithLifecycle()
     val selectedRollIndex by viewModel.selectedRollIndex.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -474,12 +580,14 @@ private fun AuthenticatedLudoHost(
         when (val activeScreen = screen) {
             is AppScreen.Lobby -> {
                 LobbyScreen(
+                    currentUserId = currentUserId,
                     displayName = displayName,
                     playerTitle = playerTitle,
                     playerBio = playerBio,
                     characterLook = characterLook,
                     profileState = profileState,
                     openLobbiesState = openLobbiesState,
+                    leaderboardState = leaderboardState,
                     economyConfig = economyConfig,
                     isAdmin = viewModel.isAdmin,
                     adminUsersState = adminUsersState,
@@ -488,10 +596,12 @@ private fun AuthenticatedLudoHost(
                     isClaimingDaily = isClaimingDaily,
                     walletStatusMessage = walletStatusMessage,
                     preferredPlayerCount = preferredCount,
+                    selectedEntryFee = selectedEntryFee,
                     selectedRules = selectedRules,
                     isBusy = isBusy,
                     errorMessage = errorMessage,
                     onSelectPlayerCount = viewModel::setPreferredPlayerCount,
+                    onSelectEntryFee = viewModel::setSelectedEntryFee,
                     onSetRules = viewModel::setRules,
                     onQuickMatch = viewModel::startQuickMatch,
                     onCreatePrivateRoom = viewModel::createPrivateRoom,

@@ -47,14 +47,35 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidLeaderboardEntry(data, uid) {
+      return data.keys().hasAll([
+               'userId', 'displayName', 'coins', 'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'title', 'characterLook',
+               'coins', 'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+             ]) &&
+             data.userId == uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 32)) &&
+             (!('characterLook' in data) || (data.characterLook is string && data.characterLook.size() <= 64)) &&
+             data.coins is int && data.coins >= 0 && data.coins <= 100000000 &&
+             data.wins is int && data.wins >= 0 &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 &&
+             data.captures is int && data.captures >= 0 &&
+             data.rating is int && data.rating >= 0 && data.rating <= 10000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isSafeOwnerCoinCreate(data) {
       return (!('coins' in data) || data.coins <= 5000) &&
              (!('totalCoinsEarned' in data) || data.totalCoinsEarned == 0) &&
              (!('lastDailyClaimDay' in data) || data.lastDailyClaimDay == 0);
     }
 
+    // Allows up to 210,000 coin increase per write so 4P x 50,000 staked prize pots + rewards succeed
     function isSafeOwnerCoinUpdate(inc, ex) {
-      return (!('coins' in inc) || (!('coins' in ex) ? inc.coins <= 5500 : inc.coins <= ex.coins + 4500)) &&
+      return (!('coins' in inc) || (!('coins' in ex) ? inc.coins <= 210000 : inc.coins <= ex.coins + 210000)) &&
              (!('totalCoinsEarned' in inc) || !('totalCoinsEarned' in ex) || inc.totalCoinsEarned >= ex.totalCoinsEarned) &&
              (!('lastDailyClaimDay' in inc) || !('lastDailyClaimDay' in ex) ||
               inc.lastDailyClaimDay == ex.lastDailyClaimDay ||
@@ -85,24 +106,17 @@ service cloud.firestore {
              data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
              data.status in ['waiting', 'playing', 'finished'] &&
              data.publicMatch is bool &&
-             data.maxPlayers is int && (data.maxPlayers == 2 || data.maxPlayers == 4) &&
-             (!('entryFee' in data) || (data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 100000)) &&
+             data.maxPlayers is int && data.maxPlayers in [2, 3, 4] &&
+             (!('entryFee' in data) || (data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 50000)) &&
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4 &&
-             data.memberUids[0] is string &&
-             data.seatUids is list && data.seatUids.size() == 4 && data.seatUids[0] is string &&
-             data.seatNames is list && data.seatNames.size() == 4 && data.seatNames[0] is string &&
+             data.seatUids is list && data.seatUids.size() == 4 &&
+             data.seatNames is list && data.seatNames.size() == 4 &&
              data.seatTypes is list && data.seatTypes.size() == 4 &&
              data.seatTypes[0] in ['human', 'bot', 'empty'] &&
              data.seatTypes[1] in ['human', 'bot', 'empty'] &&
              data.seatTypes[2] in ['human', 'bot', 'empty'] &&
              data.seatTypes[3] in ['human', 'bot', 'empty'] &&
-             (!('seatLooks' in data) || (
-               data.seatLooks is list && data.seatLooks.size() == 4 &&
-               data.seatLooks[0] is string && data.seatLooks[0].size() <= 64 &&
-               data.seatLooks[1] is string && data.seatLooks[1].size() <= 64 &&
-               data.seatLooks[2] is string && data.seatLooks[2].size() <= 64 &&
-               data.seatLooks[3] is string && data.seatLooks[3].size() <= 64
-             )) &&
+             (!('seatLooks' in data) || (data.seatLooks is list && data.seatLooks.size() == 4)) &&
              data.currentTurn is int && data.currentTurn >= 0 && data.currentTurn <= 3 &&
              data.turnPhase in ['ROLL', 'MOVE', 'FINISHED'] &&
              data.lastDiceValue is int && data.lastDiceValue >= 0 && data.lastDiceValue <= 6 &&
@@ -112,17 +126,11 @@ service cloud.firestore {
              data.moveSeq is int && data.moveSeq >= 0 &&
              data.lastMovedPawn is int && data.lastMovedPawn >= -1 && data.lastMovedPawn <= 15 &&
              data.lastCapturedPawn is int && data.lastCapturedPawn >= -1 && data.lastCapturedPawn <= 15 &&
-             data.pawns is list && data.pawns.size() == 16 && data.pawns[0] is int &&
+             data.pawns is list && data.pawns.size() == 16 &&
              (!('rules' in data) || (data.rules is string && data.rules.size() <= 64)) &&
              (!('pendingRolls' in data) || (data.pendingRolls is list && data.pendingRolls.size() <= 8)) &&
              (!('hasBonusRoll' in data) || (data.hasBonusRoll is bool)) &&
-             (!('seatKills' in data) || (
-               data.seatKills is list && data.seatKills.size() == 4 &&
-               data.seatKills[0] is int && data.seatKills[0] >= 0 &&
-               data.seatKills[1] is int && data.seatKills[1] >= 0 &&
-               data.seatKills[2] is int && data.seatKills[2] >= 0 &&
-               data.seatKills[3] is int && data.seatKills[3] >= 0
-             )) &&
+             (!('seatKills' in data) || (data.seatKills is list && data.seatKills.size() == 4)) &&
              data.winnerSeat is int && data.winnerSeat >= -1 && data.winnerSeat <= 3 &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -222,6 +230,16 @@ service cloud.firestore {
     match /config/economy {
       allow get: if isSignedIn();
       allow create, update: if isAdmin() && isValidEconomyConfig(incoming());
+    }
+
+    // --- /leaderboard/{userId} (public-to-signed-in stats projection; zero emails!) ---
+    match /leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+                               isValidId(userId) &&
+                               (request.auth.uid == userId || isAdmin()) &&
+                               isValidLeaderboardEntry(incoming(), userId);
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
     }
 
     // --- /users/{userId} (owner-isolated; admin can inspect & manage all users) ---

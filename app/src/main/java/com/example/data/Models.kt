@@ -41,6 +41,22 @@ data class CoinRewardSummary(
 
 @Keep
 @IgnoreExtraProperties
+data class LeaderboardEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "Player",
+    val title: String = "Royal Strategist",
+    val characterLook: String = CharacterLook.DEFAULT_ENCODED,
+    val coins: Long = 1000L,
+    val wins: Long = 0L,
+    val gamesPlayed: Long = 0L,
+    val captures: Long = 0L,
+    val rating: Long = 1000L,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
 data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -150,7 +166,7 @@ data class LudoMatch(
         const val SEAT_BOT = "bot"
         const val SEAT_EMPTY = "empty"
 
-        val ENTRY_FEE_OPTIONS = listOf(0L, 100L, 250L, 500L, 1000L)
+        val ENTRY_FEE_OPTIONS = listOf(0L, 500L, 5_000L, 10_000L, 25_000L, 50_000L)
     }
 }
 

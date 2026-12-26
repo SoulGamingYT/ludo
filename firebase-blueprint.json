@@ -2,82 +2,44 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Player profile, statistics, and Gold Coin wallet for Ludo Premium.",
+      "description": "Private owner-isolated player profile, Gold Coin wallet, and match stats.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the player."
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Player display name shown in lobbies and matches (1-24 chars)."
-        },
-        "email": {
-          "type": "string",
-          "description": "Optional Google account email for admin directory lookup."
-        },
-        "title": {
-          "type": "string",
-          "description": "Optional profile title displayed on the player card (0-32 chars)."
-        },
-        "bio": {
-          "type": "string",
-          "description": "Optional short player motto or bio (0-80 chars)."
-        },
-        "characterLook": {
-          "type": "string",
-          "description": "Optional encoded 3D seated character configuration."
-        },
-        "coins": {
-          "type": "integer",
-          "description": "Player Gold Coin wallet balance (0 - 100,000,000)."
-        },
-        "totalCoinsEarned": {
-          "type": "integer",
-          "description": "Lifetime Gold Coins earned."
-        },
-        "lastDailyClaimDay": {
-          "type": "integer",
-          "description": "UTC epoch day number of the last daily bonus claim."
-        },
-        "wins": {
-          "type": "integer",
-          "description": "Total matches won."
-        },
-        "gamesPlayed": {
-          "type": "integer",
-          "description": "Total matches completed."
-        },
-        "captures": {
-          "type": "integer",
-          "description": "Total opponent pawns captured."
-        },
-        "rating": {
-          "type": "integer",
-          "description": "Player skill rating."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
-        }
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "title": { "type": "string" },
+        "bio": { "type": "string" },
+        "characterLook": { "type": "string" },
+        "coins": { "type": "integer" },
+        "totalCoinsEarned": { "type": "integer" },
+        "lastDailyClaimDay": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "captures": { "type": "integer" },
+        "rating": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "displayName",
-        "wins",
-        "gamesPlayed",
-        "captures",
-        "rating",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "displayName", "wins", "gamesPlayed", "captures", "rating", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Publicly readable (signed-in) leaderboard projection containing no private emails.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "title": { "type": "string" },
+        "characterLook": { "type": "string" },
+        "coins": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "captures": { "type": "integer" },
+        "rating": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "coins", "wins", "gamesPlayed", "captures", "rating", "updatedAt"]
     },
     "EconomyConfig": {
       "title": "EconomyConfig",
@@ -92,26 +54,19 @@
         "maintenanceBanner": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "startingCoins",
-        "dailyBonusCoins",
-        "winRewardCoins",
-        "captureRewardCoins",
-        "participationRewardCoins",
-        "updatedAt"
-      ]
+      "required": ["startingCoins", "dailyBonusCoins", "winRewardCoins", "captureRewardCoins", "participationRewardCoins", "updatedAt"]
     },
     "LudoMatch": {
       "title": "LudoMatch",
-      "description": "Real-time multiplayer Ludo match room and synchronized board state.",
+      "description": "Real-time multiplayer Ludo match room (2, 3, or 4 players) with optional pooled coin stake.",
       "type": "object",
       "properties": {
         "roomCode": { "type": "string" },
         "hostUid": { "type": "string" },
         "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
         "publicMatch": { "type": "boolean" },
-        "maxPlayers": { "type": "integer", "enum": [2, 4] },
-        "entryFee": { "type": "integer", "description": "Optional Gold Coin table entry stake (0 - 100000)." },
+        "maxPlayers": { "type": "integer", "enum": [2, 3, 4] },
+        "entryFee": { "type": "integer", "description": "Optional Gold Coin stake per player (0, 500, 5000, 10000, 25000, 50000)." },
         "memberUids": { "type": "array" },
         "seatUids": { "type": "array" },
         "seatNames": { "type": "array" },
@@ -136,28 +91,11 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "roomCode",
-        "hostUid",
-        "status",
-        "publicMatch",
-        "maxPlayers",
-        "memberUids",
-        "seatUids",
-        "seatNames",
-        "seatTypes",
-        "currentTurn",
-        "turnPhase",
-        "lastDiceValue",
-        "lastDiceSeed",
-        "consecutiveSixes",
-        "rollSeq",
-        "moveSeq",
-        "lastMovedPawn",
-        "lastCapturedPawn",
-        "pawns",
-        "winnerSeat",
-        "createdAt",
-        "updatedAt"
+        "roomCode", "hostUid", "status", "publicMatch", "maxPlayers",
+        "memberUids", "seatUids", "seatNames", "seatTypes",
+        "currentTurn", "turnPhase", "lastDiceValue", "lastDiceSeed",
+        "consecutiveSixes", "rollSeq", "moveSeq", "lastMovedPawn",
+        "lastCapturedPawn", "pawns", "winnerSeat", "createdAt", "updatedAt"
       ]
     }
   },
@@ -166,9 +104,13 @@
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-isolated player profile and Gold Coin wallet; admin may read/manage all players."
     },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public (signed-in) leaderboard stats with no private emails."
+    },
     "/matches/{matchId}": {
       "schema": { "$ref": "#/entities/LudoMatch" },
-      "description": "Shared real-time Ludo lobbies and active matches; admin may inspect or close any room."
+      "description": "Shared real-time Ludo lobbies (2/3/4 players) and active matches; admin may inspect or close any room."
     },
     "/config/economy": {
       "schema": { "$ref": "#/entities/EconomyConfig" },

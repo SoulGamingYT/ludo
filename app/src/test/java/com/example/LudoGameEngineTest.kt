@@ -169,4 +169,32 @@ class LudoGameEngineTest {
             assertTrue("Face $targetFace should point +Y, got $worldNormal", worldNormal.y > 0.98f)
         }
     }
+
+    @Test
+    fun threePlayerSeatConfigurationAndRotationSkipsClosedSeat() {
+        val soloVsTwo = LudoGameEngine.buildLocalSeatTypes(humanCount = 1, totalPlayers = 3)
+        assertEquals(
+            listOf(SeatType.HUMAN, SeatType.BOT, SeatType.BOT, SeatType.EMPTY),
+            soloVsTwo,
+        )
+        val passPlay3 = LudoGameEngine.buildLocalSeatTypes(humanCount = 3, totalPlayers = 3)
+        assertEquals(
+            listOf(SeatType.HUMAN, SeatType.HUMAN, SeatType.HUMAN, SeatType.EMPTY),
+            passPlay3,
+        )
+
+        var state = LudoGameState(
+            seatTypes = passPlay3,
+            currentTurn = 0,
+            turnPhase = TurnPhase.ROLL,
+            rules = GameRules.classicPreset(),
+        )
+        // Roll non-6 values to confirm turn order cycles 0 -> 1 -> 2 -> 0 (skipping closed seat 3)
+        state = LudoGameEngine.applyRoll(state, diceValue = 2, seed = 1L)
+        assertEquals(1, state.currentTurn)
+        state = LudoGameEngine.applyRoll(state, diceValue = 3, seed = 2L)
+        assertEquals(2, state.currentTurn)
+        state = LudoGameEngine.applyRoll(state, diceValue = 4, seed = 3L)
+        assertEquals(0, state.currentTurn)
+    }
 }

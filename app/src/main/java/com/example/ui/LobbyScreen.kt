@@ -29,7 +29,10 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -64,8 +67,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.EconomyConfig
+import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
 import com.example.data.UiState
 import com.example.data.UserProfile
@@ -87,12 +92,14 @@ import com.example.ui.theme.WalnutSurfaceHigh
 
 @Composable
 fun LobbyScreen(
+    currentUserId: String,
     displayName: String,
     playerTitle: String,
     playerBio: String,
     characterLook: CharacterLook,
     profileState: UiState<UserProfile?>,
     openLobbiesState: UiState<List<LudoMatch>>,
+    leaderboardState: UiState<List<LeaderboardEntry>>,
     economyConfig: EconomyConfig,
     isAdmin: Boolean,
     adminUsersState: UiState<List<UserProfile>>,
@@ -101,10 +108,12 @@ fun LobbyScreen(
     isClaimingDaily: Boolean,
     walletStatusMessage: String?,
     preferredPlayerCount: Int,
+    selectedEntryFee: Long,
     selectedRules: GameRules,
     isBusy: Boolean,
     errorMessage: String?,
     onSelectPlayerCount: (Int) -> Unit,
+    onSelectEntryFee: (Long) -> Unit,
     onSetRules: (GameRules) -> Unit,
     onQuickMatch: () -> Unit,
     onCreatePrivateRoom: (GameRules, Long) -> Unit,
@@ -127,6 +136,7 @@ fun LobbyScreen(
     var showHostRulesDialog by remember { mutableStateOf(false) }
     var showWalletDialog by remember { mutableStateOf(false) }
     var showAdminDialog by remember { mutableStateOf(false) }
+    var showLeaderboardDialog by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
@@ -293,6 +303,34 @@ fun LobbyScreen(
                         }
                     }
                 }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = VelvetSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable { showLeaderboardDialog = true }
+                        .testTag("open_leaderboard_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EmojiEvents,
+                            contentDescription = "Leaderboard",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Ranks",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ChampagneGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 if (economyConfig.maintenanceBanner.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -321,7 +359,7 @@ fun LobbyScreen(
             // Open showcase window letting the live 3D rotating Ludo board breathe!
             Column(
                 modifier = Modifier
-                    .weight(0.60f)
+                    .weight(0.42f)
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,7 +370,7 @@ fun LobbyScreen(
                     color = ChampagneGold,
                 )
                 Text(
-                    text = "v1.2.0 · ${selectedRules.mode.label} · ${if (selectedRules.killRequiredForHome) "Kill for Home" else "No Kill"}",
+                    text = "v${BuildConfig.VERSION_NAME} · ${selectedRules.mode.label} · ${if (selectedRules.killRequiredForHome) "Kill for Home" else "No Kill"}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MutedIvory,
                 )
@@ -345,14 +383,14 @@ fun LobbyScreen(
                 border = BorderStroke(1.dp, GlassBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1.32f),
+                    .weight(1.56f),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    // 2P / 4P Seat Mode Toggle
+                    // 2P / 3P / 4P Seat Mode Toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -363,15 +401,21 @@ fun LobbyScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = MutedIvory,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             PlayerCountPill(
-                                label = "2 Players",
+                                label = "2P",
                                 selected = preferredPlayerCount == 2,
                                 onClick = { onSelectPlayerCount(2) },
                                 tag = "player_count_2",
                             )
                             PlayerCountPill(
-                                label = "4 Players",
+                                label = "3P",
+                                selected = preferredPlayerCount == 3,
+                                onClick = { onSelectPlayerCount(3) },
+                                tag = "player_count_3",
+                            )
+                            PlayerCountPill(
+                                label = "4P",
                                 selected = preferredPlayerCount == 4,
                                 onClick = { onSelectPlayerCount(4) },
                                 tag = "player_count_4",
@@ -379,7 +423,7 @@ fun LobbyScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Game Mode Toggle (Classic / Quick) + Custom Rules Settings button
                     Row(
@@ -443,6 +487,47 @@ fun LobbyScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Online Entry Stake selector (pooled reward pot across all players; NOT applied offline)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Online Stake",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MutedIvory,
+                        )
+                        Text(
+                            text = if (selectedEntryFee > 0L) {
+                                "Pot: ${formatCoins(selectedEntryFee * preferredPlayerCount)}"
+                            } else {
+                                "Free table"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selectedEntryFee > 0L) ChampagneGold else MutedIvory,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LudoMatch.ENTRY_FEE_OPTIONS.forEach { fee ->
+                            PlayerCountPill(
+                                label = if (fee == 0L) "Free" else formatCoins(fee),
+                                selected = selectedEntryFee == fee,
+                                onClick = { onSelectEntryFee(fee) },
+                                tag = "lobby_stake_$fee",
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Hero Quick Match Button
@@ -468,9 +553,12 @@ fun LobbyScreen(
                         } else {
                             Icon(Icons.Rounded.Bolt, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
+                            val stakeLabel = if (selectedEntryFee > 0L) " · ${formatCoins(selectedEntryFee)}" else ""
                             Text(
-                                text = "${stringResource(R.string.quick_match)} · ${selectedRules.mode.label} · ${preferredPlayerCount}P",
+                                text = "${stringResource(R.string.quick_match)} · ${selectedRules.mode.label} · ${preferredPlayerCount}P$stakeLabel",
                                 style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -630,11 +718,21 @@ fun LobbyScreen(
             title = "Create Private Room",
             confirmLabel = "Create Room",
             showEntryFee = true,
+            initialEntryFee = selectedEntryFee,
+            playerCount = preferredPlayerCount,
             onDismiss = { showHostRulesDialog = false },
             onConfirm = { roomRules, entryFee ->
                 showHostRulesDialog = false
                 onCreatePrivateRoom(roomRules, entryFee)
             },
+        )
+    }
+
+    if (showLeaderboardDialog) {
+        LeaderboardDialog(
+            leaderboardState = leaderboardState,
+            currentUserId = currentUserId,
+            onDismiss = { showLeaderboardDialog = false },
         )
     }
 
@@ -771,11 +869,17 @@ private fun OpenLobbyRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val roomRules = GameRules.decode(match.rules)
-                val feeTag = if (match.entryFee > 0L) " · ${formatCoins(match.entryFee)} Coins" else ""
+                val feeTag = if (match.entryFee > 0L) {
+                    " · ${formatCoins(match.entryFee)} (Pot ${formatCoins(match.entryFee * match.maxPlayers)})"
+                } else {
+                    " · Free"
+                }
                 Text(
-                    text = "${match.roomCode} · ${roomRules.mode.label} · ${if (roomRules.killRequiredForHome) "Kill" else "No Kill"}$feeTag · ${match.memberUids.size}/${match.maxPlayers}",
+                    text = "${match.roomCode} · ${roomRules.mode.label}$feeTag · ${match.memberUids.size}/${match.maxPlayers}P",
                     style = MaterialTheme.typography.labelMedium,
                     color = MutedIvory,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Button(
@@ -878,17 +982,29 @@ private fun LocalModeDialog(
                         Icon(Icons.Rounded.Tune, contentDescription = "Edit rules", tint = ChampagneGold)
                     }
                 }
+                Text(
+                    text = "Offline matches are free (no Gold Coin stake).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MutedIvory,
+                )
                 Button(
                     onClick = { onSelect(1, 4) },
                     colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_3_ai_button"),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_3_cpu_button"),
                 ) {
                     Text("Solo vs 3 CPU (4P)")
                 }
                 OutlinedButton(
+                    onClick = { onSelect(1, 3) },
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_2_cpu_button"),
+                ) {
+                    Text("Solo vs 2 CPU (3P)", color = ChampagneGold)
+                }
+                OutlinedButton(
                     onClick = { onSelect(1, 2) },
                     border = BorderStroke(1.dp, GlassBorder),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_1_ai_button"),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_1_cpu_button"),
                 ) {
                     Text("Duel vs 1 CPU (2P)", color = IvoryText)
                 }

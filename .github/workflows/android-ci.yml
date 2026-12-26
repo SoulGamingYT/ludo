@@ -1,4 +1,4 @@
-name: lodu ludo CI
+name: Ludo Premium CI
 
 on:
   push:
@@ -121,7 +121,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: lodu-ludo-debug-apk
+          name: ludo-premium-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 

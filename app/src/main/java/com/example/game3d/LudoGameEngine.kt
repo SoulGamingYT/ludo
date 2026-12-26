@@ -518,14 +518,19 @@ object LudoGameEngine {
         chooseBotAction(state, random)?.second ?: -1
 
     fun buildLocalSeatTypes(humanCount: Int, totalPlayers: Int): List<SeatType> =
-        if (totalPlayers == 2) {
-            listOf(
+        when (totalPlayers) {
+            2 -> listOf(
                 SeatType.HUMAN,
                 SeatType.EMPTY,
                 if (humanCount >= 2) SeatType.HUMAN else SeatType.BOT,
                 SeatType.EMPTY,
             )
-        } else {
-            (0 until 4).map { seat -> if (seat < humanCount) SeatType.HUMAN else SeatType.BOT }
+            3 -> listOf(
+                SeatType.HUMAN,
+                if (humanCount >= 2) SeatType.HUMAN else SeatType.BOT,
+                if (humanCount >= 3) SeatType.HUMAN else SeatType.BOT,
+                SeatType.EMPTY,
+            )
+            else -> (0 until 4).map { seat -> if (seat < humanCount) SeatType.HUMAN else SeatType.BOT }
         }
 }

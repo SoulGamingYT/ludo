@@ -1,0 +1,16 @@
+name: Feature Request
+description: Suggest a new mode, rule, cosmetic item, or improvement for Ludo Premium
+labels: [enhancement]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the feature you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: How Should It Work?
+      description: Optional details, rules, or UI ideas.

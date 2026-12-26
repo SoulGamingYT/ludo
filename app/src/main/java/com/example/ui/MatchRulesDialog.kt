@@ -56,6 +56,7 @@ fun MatchRulesDialog(
     confirmLabel: String = "Apply Rules",
     showEntryFee: Boolean = false,
     initialEntryFee: Long = 0L,
+    playerCount: Int = 4,
     onDismiss: () -> Unit,
     onConfirm: (GameRules, Long) -> Unit,
 ) {
@@ -212,6 +213,25 @@ fun MatchRulesDialog(
                             }
                         }
                     }
+                    if (draftFee > 0L) {
+                        Text(
+                            text = "Winner Pot: ${formatCoins(draftFee * playerCount)} Gold Coins (${playerCount}P pool)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ChampagneGold,
+                        )
+                    } else {
+                        Text(
+                            text = "Free friendly table · standard match rewards",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MutedIvory,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Entry stakes apply only to online matches — offline play is free.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedIvory,
+                    )
                 }
             }
         },

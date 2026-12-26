@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug or crash in Ludo Premium
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: App Version & Build
+      placeholder: e.g., v1.2.0 (Build 12)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Android Device & OS Version
+      placeholder: e.g., Pixel 8 · Android 15
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Game Mode
+      options:
+        - Online Quick Match
+        - Private Room (Code)
+        - Local Offline (CPU / Pass & Play)
+        - Leaderboard / Wallet / Profile
+        - Remote Config Update / Maintenance
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Ludo Premium
+        2. Tap ...
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true

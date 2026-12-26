@@ -26,4 +26,21 @@
     <string name="content_desc_app_emblem">Ludo Premium royal emblem</string>
     <string name="firebase_missing_notice">Firebase is not configured in this build. Add google-services.json (or set GOOGLE_SERVICES_JSON in GitHub Secrets) to enable Google Sign-In and online multiplayer.</string>
     <string name="play_offline">Play Offline</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_later">Later</string>
+    <string name="update_retry">Try Again</string>
+    <string name="update_install_now">Install Update</string>
+    <string name="update_open_settings">Allow &amp; Continue</string>
+    <string name="update_required_badge">Required Update</string>
+    <string name="update_optional_badge">Update Available</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_ready_to_install">Download complete. Ready to install.</string>
+    <string name="update_unknown_sources_notice">To install this update, allow Ludo Premium to install apps in Android Settings, then return here.</string>
+    <string name="update_install_cancelled">Installation was cancelled. Tap Install Update whenever you are ready.</string>
+    <string name="update_missing_url">Update link is not configured yet. Please try again later.</string>
+    <string name="maintenance_title">Under Maintenance</string>
+    <string name="maintenance_check_again">Check Again</string>
+    <string name="maintenance_subtitle">We\'ll be right back on the board shortly.</string>
+    <string name="content_desc_update_icon">App update icon</string>
+    <string name="content_desc_maintenance_icon">Maintenance mode icon</string>
 </resources>

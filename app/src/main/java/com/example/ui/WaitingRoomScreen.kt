@@ -77,7 +77,11 @@ fun WaitingRoomScreen(
     val context = LocalContext.current
     val isHost = match?.hostUid == currentUserId
     val maxP = match?.maxPlayers?.toInt() ?: 4
-    val activeSeats = if (maxP == 2) listOf(0, 2) else listOf(0, 1, 2, 3)
+    val activeSeats = when (maxP) {
+        2 -> listOf(0, 2)
+        3 -> listOf(0, 1, 2)
+        else -> listOf(0, 1, 2, 3)
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -181,7 +185,10 @@ fun WaitingRoomScreen(
                     val badges = buildList {
                         addAll(roomRules.summaryBadges())
                         val fee = match?.entryFee ?: 0L
-                        if (fee > 0L) add("Stake: ${formatCoins(fee)} Coins")
+                        if (fee > 0L) {
+                            add("Stake: ${formatCoins(fee)}")
+                            add("Pot: ${formatCoins(fee * maxP)} Coins")
+                        }
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

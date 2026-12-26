@@ -561,6 +561,14 @@ fun GameHudOverlay(
                                     )
                                 }
                             }
+                            if (rewardSummary.prizePot > 0L) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Includes ${formatCoins(rewardSummary.prizePot)} pooled prize pot",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MutedIvory,
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(22.dp))
                         Button(

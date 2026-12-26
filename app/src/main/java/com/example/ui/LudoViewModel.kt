@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AdminConfig
 import com.example.data.CoinRewardSummary
 import com.example.data.EconomyConfig
+import com.example.data.LeaderboardEntry
 import com.example.data.LudoMatch
 import com.example.data.LudoRepository
 import com.example.data.UiState
@@ -166,6 +167,16 @@ class LudoViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
+    val leaderboard: StateFlow<UiState<List<LeaderboardEntry>>> = repository.observeLeaderboard()
+        .map<List<LeaderboardEntry>, UiState<List<LeaderboardEntry>>> { UiState.Success(it) }
+        .catch { error ->
+            val fe = unwrapFirestoreError(error)
+            if (fe == null && error is CancellationException) throw error
+            Log.w(TAG, "Leaderboard observer error", fe ?: error)
+            emit(UiState.Error(fe?.message ?: error.message ?: "Unable to load leaderboard"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
     init {
         viewModelScope.launch {
             repository.ensureUserProfile(
@@ -266,7 +277,13 @@ class LudoViewModel(
     }
 
     fun setPreferredPlayerCount(count: Int) {
-        _preferredPlayerCount.value = if (count == 2) 2 else 4
+        _preferredPlayerCount.value = count.coerceIn(2, 4)
+    }
+
+    fun setSelectedEntryFee(fee: Long) {
+        if (fee in LudoMatch.ENTRY_FEE_OPTIONS) {
+            _selectedEntryFee.value = fee
+        }
     }
 
     fun setRules(rules: GameRules) {
@@ -397,6 +414,12 @@ class LudoViewModel(
 
     fun startQuickMatch() {
         if (_isBusy.value) return
+        val fee = _selectedEntryFee.value
+        val profile = (userProfile.value as? UiState.Success)?.data
+        if (fee > 0L && profile != null && profile.coins < fee) {
+            _errorMessage.value = "Need ${formatCoins(fee)} Gold Coins for this stake (you have ${formatCoins(profile.coins)})."
+            return
+        }
         _isBusy.value = true
         _errorMessage.value = null
         viewModelScope.launch {
@@ -405,6 +428,7 @@ class LudoViewModel(
                 preferredMaxPlayers = _preferredPlayerCount.value,
                 characterLook = _characterLook.value,
                 preferredRules = _selectedRules.value,
+                preferredEntryFee = fee,
             )
             _isBusy.value = false
             result.onSuccess { match -> enterOnlineMatch(match) }
@@ -599,11 +623,11 @@ class LudoViewModel(
         val base = if (won) econ.winRewardCoins else econ.participationRewardCoins
         val capBonus = captures.coerceAtLeast(0) * econ.captureRewardCoins
         val pot = if (won && match != null && match.entryFee > 0L) {
-            match.entryFee * match.memberUids.size.coerceAtLeast(2)
+            match.entryFee * match.memberUids.size.coerceAtLeast(1)
         } else {
             0L
         }
-        val total = (base + capBonus + pot).coerceIn(0L, 4500L)
+        val total = (base + capBonus + pot).coerceIn(0L, 210_000L)
         return CoinRewardSummary(
             won = won,
             totalCoins = total,

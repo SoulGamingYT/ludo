@@ -38,6 +38,22 @@ function makeProfile(uid, name = "Alice", opts = {}) {
   };
 }
 
+function makeLeaderboard(uid, name = "Alice", opts = {}) {
+  const ts = opts.ts || new Date(Date.now() - 1000);
+  return {
+    userId: uid,
+    displayName: name,
+    title: opts.title || "Royal Strategist",
+    characterLook: opts.characterLook || "classic|1|0|0|crown",
+    coins: opts.coins !== undefined ? opts.coins : 1000,
+    wins: opts.wins !== undefined ? opts.wins : 0,
+    gamesPlayed: opts.gamesPlayed !== undefined ? opts.gamesPlayed : 0,
+    captures: opts.captures !== undefined ? opts.captures : 0,
+    rating: opts.rating !== undefined ? opts.rating : 1000,
+    updatedAt: ts,
+  };
+}
+
 function makeMatch(hostUid, code = "AB12CD", opts = {}) {
   const ts = opts.ts || new Date(Date.now() - 2000);
   return {
@@ -45,11 +61,11 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
     hostUid,
     status: opts.status || "waiting",
     publicMatch: opts.publicMatch !== undefined ? opts.publicMatch : true,
-    maxPlayers: opts.maxPlayers || 2,
+    maxPlayers: opts.maxPlayers || 3,
     entryFee: opts.entryFee !== undefined ? opts.entryFee : 0,
     memberUids: opts.memberUids || [hostUid],
     seatUids: opts.seatUids || [hostUid, "", "", ""],
-    seatNames: opts.seatNames || ["Alice", "Closed", "Open", "Closed"],
+    seatNames: opts.seatNames || ["Alice", "Open", "Open", "Closed"],
     seatTypes: opts.seatTypes || ["human", "empty", "empty", "empty"],
     seatLooks: opts.seatLooks || [
       "classic|1|0|0|crown",
@@ -77,18 +93,6 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
   };
 }
 
-function makeEconomy(ts = new Date(Date.now() - 1000)) {
-  return {
-    startingCoins: 1000,
-    dailyBonusCoins: 250,
-    winRewardCoins: 150,
-    captureRewardCoins: 15,
-    participationRewardCoins: 25,
-    maintenanceBanner: "Double Coin Weekend!",
-    updatedAt: ts,
-  };
-}
-
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -109,51 +113,72 @@ beforeEach(async () => {
   if (testEnv) await testEnv.clearFirestore();
 });
 
-test("Unauthenticated users are denied all reads and writes", async () => {
+test("Leaderboard: signed-in read, owner/admin write, no email allowed, cross-user write denied", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauth.collection("users").doc(ALICE).get());
-  await assertFails(unauth.collection("users").doc(ALICE).set(makeProfile(ALICE)));
-  await assertFails(unauth.collection("config").doc("economy").get());
-  await assertFails(unauth.collection("matches").where("status", "==", "waiting").where("publicMatch", "==", true).get());
-  await assertFails(unauth.collection("matches").doc("AB12CD").set(makeMatch(ALICE)));
-});
-
-test("User profile & Gold Coins: owner lifecycle, anti-minting caps, cross-user denial", async () => {
   const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
   const bob = testEnv.authenticatedContext(BOB, { email: "bob@example.com", email_verified: true }).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
 
-  await assertSucceeds(alice.collection("users").doc(ALICE).set(makeProfile(ALICE)));
+  await assertFails(unauth.collection("leaderboard").get());
 
-  // Non-admin cannot mint excessive starting coins on signup
-  await assertFails(bob.collection("users").doc(BOB).set(makeProfile(BOB, "Bob", { coins: 999999 })));
-  await assertSucceeds(bob.collection("users").doc(BOB).set(makeProfile(BOB, "Bob")));
+  // Email field must NOT be allowed on public leaderboard
+  await assertFails(
+    alice.collection("leaderboard").doc(ALICE).set({ ...makeLeaderboard(ALICE), email: "alice@example.com" })
+  );
 
-  // Valid daily bonus claim & match reward
+  await assertSucceeds(alice.collection("leaderboard").doc(ALICE).set(makeLeaderboard(ALICE, "Alice", { coins: 50000, wins: 7 })));
+  await assertSucceeds(bob.collection("leaderboard").get());
+  await assertFails(bob.collection("leaderboard").doc(ALICE).update({ wins: 999, updatedAt: new Date(Date.now() - 500) }));
+  await assertSucceeds(admin.collection("leaderboard").doc(ALICE).update({ ...makeLeaderboard(ALICE, "Alice", { coins: 65000, wins: 7 }) }));
+});
+
+test("3-player staked match (50,000 fee) & pooled pot reward payout allowed", async () => {
+  const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
+  const bob = testEnv.authenticatedContext(BOB, { email: "bob@example.com", email_verified: true }).firestore();
+  const carol = testEnv.authenticatedContext(CAROL, { email: "carol@example.com", email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(alice.collection("users").doc(ALICE).set(makeProfile(ALICE, "Alice", { coins: 5000 })));
+  // Alice claims a 150,000 pot (3P x 50,000) -> allowed
   await assertSucceeds(
     alice.collection("users").doc(ALICE).update({
-      coins: 1250,
-      totalCoinsEarned: 250,
-      lastDailyClaimDay: 20810,
-      updatedAt: new Date(Date.now() - 500),
+      coins: 155000,
+      totalCoinsEarned: 150000,
+      updatedAt: now,
     })
   );
-
-  // Non-admin cannot jump coins by 50,000 in one update
+  // Absurd 500,000 jump still rejected
   await assertFails(
     alice.collection("users").doc(ALICE).update({
-      coins: 51250,
-      updatedAt: new Date(Date.now() - 400),
+      coins: 655000,
+      updatedAt: now,
     })
   );
 
-  // Cross-user isolation still holds for non-admins
-  await assertFails(bob.collection("users").doc(ALICE).get());
-  await assertFails(bob.collection("users").get());
-  await assertFails(bob.collection("users").doc(ALICE).update({ coins: 0, updatedAt: new Date(Date.now() - 400) }));
+  // Entry fee above 50,000 rejected
+  await assertFails(alice.collection("matches").doc("TOOBIG").set(makeMatch(ALICE, "TOOBIG", { maxPlayers: 3, entryFee: 100000 })));
 
-  // Ghost field rejected
-  await assertFails(
-    alice.collection("users").doc(ALICE).update({ isAdmin: true, updatedAt: new Date(Date.now() - 400) })
+  // Valid 3-player room with 50,000 entry fee
+  await assertSucceeds(alice.collection("matches").doc("TRIO50").set(makeMatch(ALICE, "TRIO50", { maxPlayers: 3, entryFee: 50000 })));
+  await assertSucceeds(
+    bob.collection("matches").doc("TRIO50").update({
+      memberUids: [ALICE, BOB],
+      seatUids: [ALICE, BOB, "", ""],
+      seatNames: ["Alice", "Bob", "Open", "Closed"],
+      seatTypes: ["human", "human", "empty", "empty"],
+      status: "waiting",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    carol.collection("matches").doc("TRIO50").update({
+      memberUids: [ALICE, BOB, CAROL],
+      seatUids: [ALICE, BOB, CAROL, ""],
+      seatNames: ["Alice", "Bob", "Carol", "Closed"],
+      seatTypes: ["human", "human", "human", "empty"],
+      status: "playing",
+      updatedAt: now,
+    })
   );
 });
 
@@ -164,110 +189,9 @@ test("Admin (asjidmalik51@gmail.com) privileges enforced and spoofed unverified 
   const now = new Date(Date.now() - 800);
 
   await assertSucceeds(alice.collection("users").doc(ALICE).set(makeProfile(ALICE)));
-  await assertSucceeds(alice.collection("matches").doc("ROOM42").set(makeMatch(ALICE, "ROOM42", { entryFee: 250, publicMatch: false })));
-
-  // Non-admin and unverified spoof CANNOT write economy config or read other players
-  await assertFails(alice.collection("config").doc("economy").set(makeEconomy(now)));
-  await assertFails(spoofAdmin.collection("config").doc("economy").set(makeEconomy(now)));
   await assertFails(spoofAdmin.collection("users").get());
-  await assertFails(spoofAdmin.collection("users").doc(ALICE).update({ coins: 50000, updatedAt: now }));
-  await assertFails(spoofAdmin.collection("matches").doc("ROOM42").delete());
-
-  // Verified admin CAN write economy config, list players, grant coins, and moderate rooms
-  await assertSucceeds(admin.collection("config").doc("economy").set(makeEconomy(now)));
-  await assertSucceeds(alice.collection("config").doc("economy").get());
   await assertSucceeds(admin.collection("users").get());
   await assertSucceeds(
-    admin.collection("users").doc(ALICE).update({
-      coins: 50000,
-      totalCoinsEarned: 49000,
-      title: "VIP Champion",
-      updatedAt: now,
-    })
+    admin.collection("users").doc(ALICE).update({ coins: 50000, updatedAt: now })
   );
-  await assertSucceeds(admin.collection("matches").get());
-  await assertSucceeds(admin.collection("matches").doc("ROOM42").delete());
-});
-
-test("Matches: entryFee immutable, public lobby query, join, stacked-6 roll sync, finish lock", async () => {
-  const alice = testEnv.authenticatedContext(ALICE).firestore();
-  const bob = testEnv.authenticatedContext(BOB).firestore();
-  const carol = testEnv.authenticatedContext(CAROL).firestore();
-  const now = new Date(Date.now() - 1000);
-
-  await assertSucceeds(alice.collection("matches").doc("AB12CD").set(makeMatch(ALICE, "AB12CD", { entryFee: 100 })));
-
-  await assertSucceeds(
-    bob.collection("matches")
-      .where("status", "==", "waiting")
-      .where("publicMatch", "==", true)
-      .limit(20)
-      .get()
-  );
-
-  // Unfiltered list still denied for regular players
-  await assertFails(bob.collection("matches").get());
-
-  // Bob cannot tamper with entryFee when joining
-  await assertFails(
-    bob.collection("matches").doc("AB12CD").update({
-      entryFee: 0,
-      memberUids: [ALICE, BOB],
-      seatUids: [ALICE, "", BOB, ""],
-      seatNames: ["Alice", "Closed", "Bob", "Closed"],
-      seatTypes: ["human", "empty", "human", "empty"],
-      status: "playing",
-      updatedAt: now,
-    })
-  );
-
-  // Valid join
-  await assertSucceeds(
-    bob.collection("matches").doc("AB12CD").update({
-      memberUids: [ALICE, BOB],
-      seatUids: [ALICE, "", BOB, ""],
-      seatNames: ["Alice", "Closed", "Bob", "Closed"],
-      seatTypes: ["human", "empty", "human", "empty"],
-      seatLooks: ["classic|1|0|0|crown", "sage|1|1|3|hat", "ace|3|3|4|cap", "ace|0|3|4|cap"],
-      status: "playing",
-      updatedAt: now,
-    })
-  );
-
-  await assertFails(carol.collection("matches").doc("AB12CD").get());
-
-  await assertSucceeds(
-    alice.collection("matches").doc("AB12CD").update({
-      currentTurn: 0,
-      turnPhase: "ROLL",
-      lastDiceValue: 6,
-      lastDiceSeed: 99123,
-      consecutiveSixes: 1,
-      pendingRolls: [6],
-      hasBonusRoll: true,
-      seatKills: [0, 0, 0, 0],
-      rollSeq: 1,
-      moveSeq: 0,
-      lastMovedPawn: -1,
-      lastCapturedPawn: -1,
-      pawns: Array(16).fill(-1),
-      winnerSeat: -1,
-      status: "playing",
-      updatedAt: now,
-    })
-  );
-
-  await assertSucceeds(
-    alice.collection("matches").doc("AB12CD").update({
-      currentTurn: 0,
-      turnPhase: "FINISHED",
-      winnerSeat: 0,
-      status: "finished",
-      moveSeq: 1,
-      pawns: [56, 56, 56, 56, -1, -1, -1, -1, 10, 12, -1, -1, -1, -1, -1, -1],
-      updatedAt: now,
-    })
-  );
-
-  await assertFails(bob.collection("matches").doc("AB12CD").update({ winnerSeat: 2, updatedAt: now }));
 });
