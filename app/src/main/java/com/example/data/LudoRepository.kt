@@ -44,7 +44,148 @@ class LudoRepository(
     private fun seatOrderFor(maxPlayers: Int): List<Int> =
         if (maxPlayers == 2) listOf(0, 2) else listOf(0, 1, 2, 3)
 
-    // --- User Profile ---
+    // --- Global Economy Config ---
+
+    fun observeEconomyConfig(): Flow<EconomyConfig> = flow {
+        val path = "config/economy"
+        emitAll(
+            db.collection("config").document("economy")
+                .snapshots()
+                .map { snap ->
+                    snap.toObject(EconomyConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: EconomyConfig()
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    emit(EconomyConfig())
+                },
+        )
+    }
+
+    suspend fun updateEconomyConfig(config: EconomyConfig): Result<Unit> {
+        val path = "config/economy"
+        return try {
+            requireUserId()
+            db.collection("config").document("economy").set(
+                mapOf(
+                    "startingCoins" to config.startingCoins.coerceIn(0L, 5000L),
+                    "dailyBonusCoins" to config.dailyBonusCoins.coerceIn(0L, 50000L),
+                    "winRewardCoins" to config.winRewardCoins.coerceIn(0L, 50000L),
+                    "captureRewardCoins" to config.captureRewardCoins.coerceIn(0L, 10000L),
+                    "participationRewardCoins" to config.participationRewardCoins.coerceIn(0L, 10000L),
+                    "maintenanceBanner" to config.maintenanceBanner.trim().take(120),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Admin Moderation (enforced by firestore.rules for asjidmalik51@gmail.com) ---
+
+    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        val uid = requireUserId()
+        val path = "users"
+        emitAll(
+            db.collection("users")
+                .limit(100)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.coins }
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    fun observeAllMatchesAdmin(): Flow<List<LudoMatch>> = flow {
+        val uid = requireUserId()
+        val path = "matches"
+        emitAll(
+            db.collection("matches")
+                .limit(60)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fe = unwrapFirestoreError(error)
+                    if (fe == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fe ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                },
+        )
+    }
+
+    suspend fun adminUpdateUser(
+        targetUid: String,
+        newCoins: Long,
+        newRating: Long,
+        newTitle: String,
+    ): Result<Unit> {
+        val path = "users/$targetUid"
+        return try {
+            requireUserId()
+            val safeCoins = newCoins.coerceIn(0L, 100_000_000L)
+            val safeRating = newRating.coerceIn(0L, 10_000L)
+            val cleanTitle = newTitle.trim().replace(Regex("\\s+"), " ").take(32)
+            db.runTransaction { tx ->
+                val ref = db.collection("users").document(targetUid)
+                val snap = tx.get(ref)
+                val oldCoins = snap.getLong("coins") ?: 0L
+                val oldTotal = snap.getLong("totalCoinsEarned") ?: 0L
+                val deltaEarned = (safeCoins - oldCoins).coerceAtLeast(0L)
+                tx.update(
+                    ref,
+                    mapOf(
+                        "coins" to safeCoins,
+                        "totalCoinsEarned" to (oldTotal + deltaEarned).coerceAtMost(1_000_000_000L),
+                        "rating" to safeRating,
+                        "title" to cleanTitle,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteMatch(matchId: String): Result<Unit> {
+        val path = "matches/$matchId"
+        return try {
+            requireUserId()
+            db.collection("matches").document(matchId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- User Profile & Gold Coins ---
 
     fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
         require(uid.isNotBlank()) { "UID must not be blank" }
@@ -66,20 +207,30 @@ class LudoRepository(
         )
     }
 
-    suspend fun ensureUserProfile(uid: String, rawName: String?): Result<Unit> {
+    suspend fun ensureUserProfile(
+        uid: String,
+        rawName: String?,
+        email: String? = null,
+        startingCoins: Long = 1000L,
+    ): Result<Unit> {
         val path = "users/$uid"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Active user changed; refusing cross-user write." }
             val ref = db.collection("users").document(uid)
             val snap = ref.get().await()
+            val cleanEmail = email?.trim().orEmpty().take(128)
             if (!snap.exists()) {
                 val payload = mapOf(
                     "userId" to uid,
                     "displayName" to sanitizeDisplayName(rawName),
+                    "email" to cleanEmail,
                     "title" to "Royal Strategist",
                     "bio" to "",
                     "characterLook" to CharacterLook.DEFAULT_ENCODED,
+                    "coins" to startingCoins.coerceIn(0L, 5000L),
+                    "totalCoinsEarned" to 0L,
+                    "lastDailyClaimDay" to 0L,
                     "wins" to 0L,
                     "gamesPlayed" to 0L,
                     "captures" to 0L,
@@ -88,12 +239,97 @@ class LudoRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 ref.set(payload).await()
+            } else {
+                // Backfill email or coin wallet on legacy profiles silently
+                val updates = mutableMapOf<String, Any>()
+                if (cleanEmail.isNotBlank() && snap.getString("email").isNullOrBlank()) {
+                    updates["email"] = cleanEmail
+                }
+                if (!snap.contains("coins")) {
+                    updates["coins"] = startingCoins.coerceIn(0L, 5000L)
+                }
+                if (!snap.contains("totalCoinsEarned")) updates["totalCoinsEarned"] = 0L
+                if (!snap.contains("lastDailyClaimDay")) updates["lastDailyClaimDay"] = 0L
+                if (updates.isNotEmpty()) {
+                    updates["updatedAt"] = FieldValue.serverTimestamp()
+                    ref.update(updates).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimDailyBonus(uid: String, bonusAmount: Long): Result<Long> {
+        val path = "users/$uid"
+        val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        val safeBonus = bonusAmount.coerceIn(0L, 4500L)
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed." }
+            val ref = db.collection("users").document(uid)
+            val newBalance = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val lastDay = snap.getLong("lastDailyClaimDay") ?: 0L
+                if (todayEpochDay <= lastDay) {
+                    throw IllegalStateException("Daily bonus already claimed today. Come back tomorrow!")
+                }
+                val curCoins = snap.getLong("coins") ?: 1000L
+                val curEarned = snap.getLong("totalCoinsEarned") ?: 0L
+                val nextCoins = (curCoins + safeBonus).coerceAtMost(100_000_000L)
+                tx.update(
+                    ref,
+                    mapOf(
+                        "coins" to nextCoins,
+                        "totalCoinsEarned" to curEarned + safeBonus,
+                        "lastDailyClaimDay" to todayEpochDay,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    ),
+                )
+                nextCoins
+            }.await()
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adjustCoins(uid: String, delta: Long, countAsEarned: Boolean = false): Result<Long> {
+        if (delta == 0L) return Result.success(0L)
+        val path = "users/$uid"
+        return try {
+            val activeUid = requireUserId()
+            check(activeUid == uid) { "Active user changed." }
+            val ref = db.collection("users").document(uid)
+            val updated = db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                val cur = snap.getLong("coins") ?: 1000L
+                val next = cur + delta
+                if (next < 0L) throw IllegalStateException("Insufficient Gold Coins (need ${-delta}, have $cur).")
+                val safeNext = next.coerceAtMost(100_000_000L)
+                val map = mutableMapOf<String, Any>(
+                    "coins" to safeNext,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (countAsEarned && delta > 0L) {
+                    val curEarned = snap.getLong("totalCoinsEarned") ?: 0L
+                    map["totalCoinsEarned"] = curEarned + delta
+                }
+                tx.update(ref, map)
+                safeNext
+            }.await()
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -131,17 +367,25 @@ class LudoRepository(
         }
     }
 
-    suspend fun recordMatchResult(uid: String, won: Boolean, capturesEarned: Int): Result<Unit> {
+    suspend fun recordMatchResult(
+        uid: String,
+        won: Boolean,
+        capturesEarned: Int,
+        coinsAwarded: Long = 0L,
+    ): Result<Unit> {
         val path = "users/$uid"
         return try {
             val activeUid = requireUserId()
             check(activeUid == uid) { "Active user changed; refusing cross-user write." }
             val deltaRating = if (won) 28L else -8L
+            val safeCoinsAward = coinsAwarded.coerceIn(0L, 4500L)
             db.runTransaction { tx ->
                 val ref = db.collection("users").document(uid)
                 val snap = tx.get(ref)
                 val curRating = (snap.getLong("rating") ?: 1000L)
                 val newRating = (curRating + deltaRating).coerceIn(0L, 10000L)
+                val curCoins = snap.getLong("coins") ?: 1000L
+                val curEarned = snap.getLong("totalCoinsEarned") ?: 0L
                 tx.update(
                     ref,
                     mapOf(
@@ -149,6 +393,8 @@ class LudoRepository(
                         "gamesPlayed" to FieldValue.increment(1L),
                         "captures" to FieldValue.increment(capturesEarned.coerceAtLeast(0).toLong()),
                         "rating" to newRating,
+                        "coins" to (curCoins + safeCoinsAward).coerceAtMost(100_000_000L),
+                        "totalCoinsEarned" to curEarned + safeCoinsAward,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 )
@@ -240,11 +486,17 @@ class LudoRepository(
         publicMatch: Boolean,
         hostLook: CharacterLook = CharacterLook.defaultForSeat(0),
         rules: GameRules = GameRules.classicPreset(),
+        entryFee: Long = 0L,
     ): Result<LudoMatch> {
         var docPath = "matches"
         return try {
             val uid = requireUserId()
             val safeMax = if (maxPlayers == 2) 2 else 4
+            val safeFee = entryFee.coerceIn(0L, 100_000L)
+            if (safeFee > 0L) {
+                val debit = adjustCoins(uid, -safeFee, countAsEarned = false)
+                if (debit.isFailure) return Result.failure(debit.exceptionOrNull() ?: IllegalStateException("Not enough coins."))
+            }
             val cleanName = sanitizeDisplayName(displayName)
             val code = generateRoomCode()
             val ref = db.collection("matches").document(code)
@@ -275,6 +527,7 @@ class LudoRepository(
                 "status" to LudoMatch.STATUS_WAITING,
                 "publicMatch" to publicMatch,
                 "maxPlayers" to safeMax.toLong(),
+                "entryFee" to safeFee,
                 "memberUids" to listOf(uid),
                 "seatUids" to seatUids,
                 "seatNames" to seatNames,
@@ -298,7 +551,12 @@ class LudoRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            ref.set(payload).await()
+            try {
+                ref.set(payload).await()
+            } catch (e: Exception) {
+                if (safeFee > 0L) adjustCoins(uid, safeFee, countAsEarned = false)
+                throw e
+            }
             val created = LudoMatch(
                 id = code,
                 roomCode = code,
@@ -306,6 +564,7 @@ class LudoRepository(
                 status = LudoMatch.STATUS_WAITING,
                 publicMatch = publicMatch,
                 maxPlayers = safeMax.toLong(),
+                entryFee = safeFee,
                 memberUids = listOf(uid),
                 seatUids = seatUids,
                 seatNames = seatNames,
@@ -430,6 +689,13 @@ class LudoRepository(
                     status = newStatus,
                 )
             }.await()
+            if (updated.entryFee > 0L && uid !in (updated.memberUids.dropLast(1))) {
+                val debit = adjustCoins(uid, -updated.entryFee, countAsEarned = false)
+                if (debit.isFailure) {
+                    leaveMatch(updated.id)
+                    return Result.failure(debit.exceptionOrNull() ?: IllegalStateException("Insufficient Gold Coins."))
+                }
+            }
             Result.success(updated)
         } catch (e: CancellationException) {
             throw e
@@ -439,13 +705,13 @@ class LudoRepository(
         }
     }
 
-    /** Host fills any remaining seats with AI bots and immediately starts the match. */
+    /** Host fills any remaining seats with CPU players and immediately starts the match. */
     suspend fun startMatchNow(matchId: String): Result<Unit> {
         val path = "matches/$matchId"
         return try {
             val uid = requireUserId()
             val ref = db.collection("matches").document(matchId)
-            val botDefaults = listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")
+            val cpuDefaults = listOf("Ruby CPU", "Emerald CPU", "Amber CPU", "Sapphire CPU")
             db.runTransaction { tx ->
                 val snap = tx.get(ref)
                 val match = snap.toObject(LudoMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -459,7 +725,7 @@ class LudoRepository(
                     if (seat in activeSeats) {
                         if (newTypes[seat] == LudoMatch.SEAT_EMPTY) {
                             newTypes[seat] = LudoMatch.SEAT_BOT
-                            newNames[seat] = botDefaults[seat]
+                            newNames[seat] = cpuDefaults[seat]
                         }
                     } else {
                         newTypes[seat] = LudoMatch.SEAT_EMPTY
@@ -521,7 +787,7 @@ class LudoRepository(
         }
     }
 
-    /** Host deletes waiting rooms; guests vacate their seat; mid-game exits hand the seat to AI smoothly. */
+    /** Host deletes waiting rooms (with fee refund); guests vacate; mid-game exits hand seat to CPU. */
     suspend fun leaveMatch(matchId: String): Result<Unit> {
         val path = "matches/$matchId"
         return try {
@@ -535,6 +801,7 @@ class LudoRepository(
             when {
                 match.status == LudoMatch.STATUS_WAITING && match.hostUid == uid -> {
                     ref.delete().await()
+                    if (match.entryFee > 0L) adjustCoins(uid, match.entryFee, countAsEarned = false)
                 }
                 match.status == LudoMatch.STATUS_WAITING && uid in match.memberUids -> {
                     val seat = match.seatIndexFor(uid)
@@ -551,12 +818,13 @@ class LudoRepository(
                             "updatedAt" to FieldValue.serverTimestamp(),
                         ),
                     ).await()
+                    if (match.entryFee > 0L) adjustCoins(uid, match.entryFee, countAsEarned = false)
                 }
                 match.status == LudoMatch.STATUS_PLAYING && uid in match.memberUids -> {
                     val seat = match.seatIndexFor(uid)
                     if (seat >= 0) {
-                        val botNames = listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")
-                        val newSeatNames = match.seatNames.toMutableList().also { it[seat] = botNames[seat] }
+                        val cpuNames = listOf("Ruby CPU", "Emerald CPU", "Amber CPU", "Sapphire CPU")
+                        val newSeatNames = match.seatNames.toMutableList().also { it[seat] = cpuNames[seat] }
                         val newSeatTypes = match.seatTypes.toMutableList().also { it[seat] = LudoMatch.SEAT_BOT }
                         ref.update(
                             mapOf(

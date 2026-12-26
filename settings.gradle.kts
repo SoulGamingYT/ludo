@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "lodu ludo"
+rootProject.name = "Ludo Premium"
 
 include(":app")

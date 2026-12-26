@@ -9,7 +9,7 @@ enum class SeatType { HUMAN, BOT, EMPTY }
 data class LudoGameState(
     val pawns: IntArray = IntArray(16) { LudoBoardGeometry.STEP_YARD },
     val seatTypes: List<SeatType> = listOf(SeatType.HUMAN, SeatType.BOT, SeatType.BOT, SeatType.BOT),
-    val seatNames: List<String> = listOf("You", "Emerald AI", "Amber AI", "Sapphire AI"),
+    val seatNames: List<String> = listOf("You", "Emerald CPU", "Amber CPU", "Sapphire CPU"),
     val seatLooks: List<CharacterLook> = List(4) { seat ->
         if (seat == 0) CharacterLook.defaultForSeat(0) else CharacterLook.defaultBotLook(seat)
     },
@@ -443,7 +443,7 @@ object LudoGameEngine {
         return currentSeat
     }
 
-    /** Smart AI pair choosing both which banked die to spend and which pawn to move. */
+    /** Automated CPU move chooser selecting both which banked die to spend and which pawn to move. */
     fun chooseBotAction(state: LudoGameState, random: Random = Random.Default): Pair<Int, Int>? {
         val seat = state.currentTurn
         val rollIndices = if (state.pendingRolls.isNotEmpty()) {

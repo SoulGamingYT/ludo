@@ -1,6 +1,6 @@
 {
-  "name": "lodu ludo",
-  "description": "A 3D Ludo board game rendered with OpenGL ES featuring realistic dice physics, smooth animations, and real-time online multiplayer matchmaking with Firebase.",
+  "name": "Ludo Premium",
+  "description": "Ludo Premium is a 3D OpenGL ES Ludo board game with realistic dice physics, classic and quick modes, stacked 6s, custom 3D seated characters, in-game gold coins, and real-time Firebase multiplayer.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -12,15 +12,46 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+object AdminConfig {
+    const val ADMIN_EMAIL = "asjidmalik51@gmail.com"
+
+    fun isAdminEmail(email: String?): Boolean =
+        email?.trim()?.equals(ADMIN_EMAIL, ignoreCase = true) == true
+}
+
+@Keep
+@IgnoreExtraProperties
+data class EconomyConfig(
+    val startingCoins: Long = 1000L,
+    val dailyBonusCoins: Long = 250L,
+    val winRewardCoins: Long = 150L,
+    val captureRewardCoins: Long = 15L,
+    val participationRewardCoins: Long = 25L,
+    val maintenanceBanner: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+data class CoinRewardSummary(
+    val won: Boolean,
+    val totalCoins: Long,
+    val prizePot: Long,
+    val baseReward: Long,
+    val captureBonus: Long,
+)
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "Player",
+    val email: String = "",
     val title: String = "Royal Strategist",
     val bio: String = "",
     val characterLook: String = CharacterLook.DEFAULT_ENCODED,
+    val coins: Long = 1000L,
+    val totalCoinsEarned: Long = 0L,
+    val lastDailyClaimDay: Long = 0L,
     val wins: Long = 0L,
     val gamesPlayed: Long = 0L,
     val captures: Long = 0L,
@@ -38,6 +69,7 @@ data class LudoMatch(
     val status: String = STATUS_WAITING,
     val publicMatch: Boolean = true,
     val maxPlayers: Long = 4L,
+    val entryFee: Long = 0L,
     val memberUids: List<String> = emptyList(),
     val seatUids: List<String> = List(4) { "" },
     val seatNames: List<String> = List(4) { "Open" },
@@ -117,6 +149,8 @@ data class LudoMatch(
         const val SEAT_HUMAN = "human"
         const val SEAT_BOT = "bot"
         const val SEAT_EMPTY = "empty"
+
+        val ENTRY_FEE_OPTIONS = listOf(0L, 100L, 250L, 500L, 1000L)
     }
 }
 

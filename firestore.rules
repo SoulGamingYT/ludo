@@ -11,6 +11,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'asjidmalik51@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -26,14 +32,50 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 128)) &&
              (!('title' in data) || (data.title is string && data.title.size() <= 32)) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 80)) &&
              (!('characterLook' in data) || (data.characterLook is string && data.characterLook.size() <= 64)) &&
+             (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 100000000)) &&
+             (!('totalCoinsEarned' in data) || (data.totalCoinsEarned is int && data.totalCoinsEarned >= 0 && data.totalCoinsEarned <= 1000000000)) &&
+             (!('lastDailyClaimDay' in data) || (data.lastDailyClaimDay is int && data.lastDailyClaimDay >= 0)) &&
              data.wins is int && data.wins >= 0 &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 &&
              data.captures is int && data.captures >= 0 &&
              data.rating is int && data.rating >= 0 && data.rating <= 10000 &&
              data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isSafeOwnerCoinCreate(data) {
+      return (!('coins' in data) || data.coins <= 5000) &&
+             (!('totalCoinsEarned' in data) || data.totalCoinsEarned == 0) &&
+             (!('lastDailyClaimDay' in data) || data.lastDailyClaimDay == 0);
+    }
+
+    function isSafeOwnerCoinUpdate(inc, ex) {
+      return (!('coins' in inc) || (!('coins' in ex) ? inc.coins <= 5500 : inc.coins <= ex.coins + 4500)) &&
+             (!('totalCoinsEarned' in inc) || !('totalCoinsEarned' in ex) || inc.totalCoinsEarned >= ex.totalCoinsEarned) &&
+             (!('lastDailyClaimDay' in inc) || !('lastDailyClaimDay' in ex) ||
+              inc.lastDailyClaimDay == ex.lastDailyClaimDay ||
+              inc.lastDailyClaimDay > ex.lastDailyClaimDay);
+    }
+
+    function isValidEconomyConfig(data) {
+      return data.keys().hasAll([
+               'startingCoins', 'dailyBonusCoins', 'winRewardCoins',
+               'captureRewardCoins', 'participationRewardCoins', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'startingCoins', 'dailyBonusCoins', 'winRewardCoins',
+               'captureRewardCoins', 'participationRewardCoins', 'maintenanceBanner', 'updatedAt'
+             ]) &&
+             data.startingCoins is int && data.startingCoins >= 0 && data.startingCoins <= 5000 &&
+             data.dailyBonusCoins is int && data.dailyBonusCoins >= 0 && data.dailyBonusCoins <= 50000 &&
+             data.winRewardCoins is int && data.winRewardCoins >= 0 && data.winRewardCoins <= 50000 &&
+             data.captureRewardCoins is int && data.captureRewardCoins >= 0 && data.captureRewardCoins <= 10000 &&
+             data.participationRewardCoins is int && data.participationRewardCoins >= 0 && data.participationRewardCoins <= 10000 &&
+             (!('maintenanceBanner' in data) || (data.maintenanceBanner is string && data.maintenanceBanner.size() <= 120)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -44,6 +86,7 @@ service cloud.firestore {
              data.status in ['waiting', 'playing', 'finished'] &&
              data.publicMatch is bool &&
              data.maxPlayers is int && (data.maxPlayers == 2 || data.maxPlayers == 4) &&
+             (!('entryFee' in data) || (data.entryFee is int && data.entryFee >= 0 && data.entryFee <= 100000)) &&
              data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 4 &&
              data.memberUids[0] is string &&
              data.seatUids is list && data.seatUids.size() == 4 && data.seatUids[0] is string &&
@@ -54,8 +97,7 @@ service cloud.firestore {
              data.seatTypes[2] in ['human', 'bot', 'empty'] &&
              data.seatTypes[3] in ['human', 'bot', 'empty'] &&
              (!('seatLooks' in data) || (
-               data.seatLooks is list &&
-               data.seatLooks.size() == 4 &&
+               data.seatLooks is list && data.seatLooks.size() == 4 &&
                data.seatLooks[0] is string && data.seatLooks[0].size() <= 64 &&
                data.seatLooks[1] is string && data.seatLooks[1].size() <= 64 &&
                data.seatLooks[2] is string && data.seatLooks[2].size() <= 64 &&
@@ -75,8 +117,7 @@ service cloud.firestore {
              (!('pendingRolls' in data) || (data.pendingRolls is list && data.pendingRolls.size() <= 8)) &&
              (!('hasBonusRoll' in data) || (data.hasBonusRoll is bool)) &&
              (!('seatKills' in data) || (
-               data.seatKills is list &&
-               data.seatKills.size() == 4 &&
+               data.seatKills is list && data.seatKills.size() == 4 &&
                data.seatKills[0] is int && data.seatKills[0] >= 0 &&
                data.seatKills[1] is int && data.seatKills[1] >= 0 &&
                data.seatKills[2] is int && data.seatKills[2] >= 0 &&
@@ -99,7 +140,7 @@ service cloud.firestore {
 
     function matchAllowedKeys() {
       return [
-        'roomCode', 'hostUid', 'status', 'publicMatch', 'maxPlayers',
+        'roomCode', 'hostUid', 'status', 'publicMatch', 'maxPlayers', 'entryFee',
         'memberUids', 'seatUids', 'seatNames', 'seatTypes', 'seatLooks',
         'rules', 'pendingRolls', 'hasBonusRoll', 'seatKills',
         'currentTurn', 'turnPhase', 'lastDiceValue', 'lastDiceSeed',
@@ -113,7 +154,8 @@ service cloud.firestore {
              incoming().hostUid == existing().hostUid &&
              incoming().maxPlayers == existing().maxPlayers &&
              incoming().publicMatch == existing().publicMatch &&
-             incoming().createdAt == existing().createdAt;
+             incoming().createdAt == existing().createdAt &&
+             (!('entryFee' in existing()) || incoming().entryFee == existing().entryFee);
     }
 
     function isJoinMatchAction() {
@@ -176,9 +218,15 @@ service cloud.firestore {
              ]);
     }
 
-    // --- /users/{userId} (strictly owner-isolated) ---
+    // --- /config/economy (signed-in read, admin-only write) ---
+    match /config/economy {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin() && isValidEconomyConfig(incoming());
+    }
+
+    // --- /users/{userId} (owner-isolated; admin can inspect & manage all users) ---
     match /users/{userId} {
-      allow get, list: if isSignedIn() && request.auth.uid == userId;
+      allow get, list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
 
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
@@ -189,35 +237,51 @@ service cloud.firestore {
                          'captures', 'rating', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'displayName', 'title', 'bio', 'characterLook',
+                         'userId', 'displayName', 'email', 'title', 'bio', 'characterLook',
+                         'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
                          'wins', 'gamesPlayed', 'captures', 'rating', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().createdAt <= request.time &&
-                       isValidUserProfile(incoming());
+                       isValidUserProfile(incoming()) &&
+                       (isAdmin() || isSafeOwnerCoinCreate(incoming()));
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
-                       request.auth.uid == userId &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'title', 'bio', 'characterLook',
-                         'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
-                       ]);
+                       (
+                         (
+                           request.auth.uid == userId &&
+                           isSafeOwnerCoinUpdate(incoming(), existing()) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'email', 'title', 'bio', 'characterLook',
+                             'coins', 'totalCoinsEarned', 'lastDailyClaimDay',
+                             'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'title', 'bio', 'coins', 'totalCoinsEarned',
+                             'wins', 'gamesPlayed', 'captures', 'rating', 'updatedAt'
+                           ])
+                         )
+                       );
 
-      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
     }
 
-    // --- /matches/{matchId} (public matchmaking lobbies & member-scoped active games) ---
+    // --- /matches/{matchId} (public matchmaking lobbies, member-scoped games & admin moderation) ---
     match /matches/{matchId} {
       allow get: if isSignedIn() &&
                     isValidId(matchId) &&
-                    (existing().status == 'waiting' || (request.auth.uid in existing().memberUids));
+                    (existing().status == 'waiting' || (request.auth.uid in existing().memberUids) || isAdmin());
 
       allow list: if isSignedIn() &&
                      ((existing().status == 'waiting' && existing().publicMatch == true) ||
-                      (request.auth.uid in existing().memberUids));
+                      (request.auth.uid in existing().memberUids) ||
+                      isAdmin());
 
       allow create: if isSignedIn() &&
                        isValidId(matchId) &&
@@ -245,8 +309,7 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() &&
                        isValidId(matchId) &&
-                       existing().hostUid == request.auth.uid &&
-                       existing().status == 'waiting';
+                       ((existing().hostUid == request.auth.uid && existing().status == 'waiting') || isAdmin());
     }
   }
 }

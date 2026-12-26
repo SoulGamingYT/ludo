@@ -26,10 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.EconomyConfig
 import com.example.data.LudoMatch
 import com.example.data.UiState
 import com.example.data.UserProfile
@@ -89,6 +93,13 @@ fun LobbyScreen(
     characterLook: CharacterLook,
     profileState: UiState<UserProfile?>,
     openLobbiesState: UiState<List<LudoMatch>>,
+    economyConfig: EconomyConfig,
+    isAdmin: Boolean,
+    adminUsersState: UiState<List<UserProfile>>,
+    adminMatchesState: UiState<List<LudoMatch>>,
+    canClaimDaily: Boolean,
+    isClaimingDaily: Boolean,
+    walletStatusMessage: String?,
     preferredPlayerCount: Int,
     selectedRules: GameRules,
     isBusy: Boolean,
@@ -96,10 +107,15 @@ fun LobbyScreen(
     onSelectPlayerCount: (Int) -> Unit,
     onSetRules: (GameRules) -> Unit,
     onQuickMatch: () -> Unit,
-    onCreatePrivateRoom: (GameRules) -> Unit,
+    onCreatePrivateRoom: (GameRules, Long) -> Unit,
     onJoinByCode: (String) -> Unit,
     onStartLocalMatch: (humans: Int, total: Int, rules: GameRules) -> Unit,
     onSaveProfile: (name: String, title: String, bio: String, look: CharacterLook, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onClaimDailyBonus: () -> Unit,
+    onClearWalletStatus: () -> Unit,
+    onAdminUpdateUser: (targetUid: String, coins: Long, rating: Long, title: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onAdminDeleteMatch: (matchId: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    onAdminSaveEconomy: (EconomyConfig, onDone: (Result<Unit>) -> Unit) -> Unit,
     onDismissError: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -109,10 +125,14 @@ fun LobbyScreen(
     var showProfileSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var showHostRulesDialog by remember { mutableStateOf(false) }
+    var showWalletDialog by remember { mutableStateOf(false) }
+    var showAdminDialog by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
     val rating = profile?.rating ?: 1000L
     val wins = profile?.wins ?: 0L
+    val coins = profile?.coins ?: 1000L
+    val totalEarned = profile?.totalCoinsEarned ?: 0L
     val avatarColor = CharacterPalettes.OUTFIT_COLORS[characterLook.normalized().outfitIndex]
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -197,6 +217,18 @@ fun LobbyScreen(
                             )
                         }
                     }
+                    if (isAdmin) {
+                        IconButton(
+                            onClick = { showAdminDialog = true },
+                            modifier = Modifier.testTag("open_admin_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AdminPanelSettings,
+                                contentDescription = "Open Admin Console",
+                                tint = ChampagneGold,
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showProfileSheet = true },
                         modifier = Modifier.testTag("edit_profile_icon_button"),
@@ -220,10 +252,76 @@ fun LobbyScreen(
                 }
             }
 
+            // Currency Pill + optional Admin Announcement Banner
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = VelvetSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable {
+                            onClearWalletStatus()
+                            showWalletDialog = true
+                        }
+                        .testTag("open_wallet_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = "Gold Coins",
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = formatCoins(coins),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ChampagneGold,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (canClaimDaily) {
+                            Surface(shape = CircleShape, color = LudoEmerald, modifier = Modifier.size(8.dp)) {}
+                        }
+                    }
+                }
+                if (economyConfig.maintenanceBanner.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = BurnishedGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.5f)),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Rounded.Campaign, contentDescription = null, tint = ChampagneGold, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = economyConfig.maintenanceBanner,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ChampagneGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Open showcase window letting the live 3D rotating Ludo board breathe!
             Column(
                 modifier = Modifier
-                    .weight(0.68f)
+                    .weight(0.60f)
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -517,8 +615,9 @@ fun LobbyScreen(
             initialRules = selectedRules,
             title = "Match Rules & Settings",
             confirmLabel = "Save Rules",
+            showEntryFee = false,
             onDismiss = { showRulesDialog = false },
-            onConfirm = { newRules ->
+            onConfirm = { newRules, _ ->
                 onSetRules(newRules)
                 showRulesDialog = false
             },
@@ -530,11 +629,37 @@ fun LobbyScreen(
             initialRules = selectedRules,
             title = "Create Private Room",
             confirmLabel = "Create Room",
+            showEntryFee = true,
             onDismiss = { showHostRulesDialog = false },
-            onConfirm = { roomRules ->
+            onConfirm = { roomRules, entryFee ->
                 showHostRulesDialog = false
-                onCreatePrivateRoom(roomRules)
+                onCreatePrivateRoom(roomRules, entryFee)
             },
+        )
+    }
+
+    if (showWalletDialog) {
+        WalletDialog(
+            balance = coins,
+            totalEarned = totalEarned,
+            economy = economyConfig,
+            canClaimDaily = canClaimDaily,
+            isClaiming = isClaimingDaily,
+            statusMessage = walletStatusMessage,
+            onClaimDaily = onClaimDailyBonus,
+            onDismiss = { showWalletDialog = false },
+        )
+    }
+
+    if (showAdminDialog && isAdmin) {
+        AdminPanelDialog(
+            usersState = adminUsersState,
+            matchesState = adminMatchesState,
+            economy = economyConfig,
+            onUpdateUser = onAdminUpdateUser,
+            onDeleteMatch = onAdminDeleteMatch,
+            onSaveEconomy = onAdminSaveEconomy,
+            onDismiss = { showAdminDialog = false },
         )
     }
 
@@ -646,8 +771,9 @@ private fun OpenLobbyRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 val roomRules = GameRules.decode(match.rules)
+                val feeTag = if (match.entryFee > 0L) " · ${formatCoins(match.entryFee)} Coins" else ""
                 Text(
-                    text = "${match.roomCode} · ${roomRules.mode.label} · ${if (roomRules.killRequiredForHome) "Kill" else "No Kill"} · ${match.memberUids.size}/${match.maxPlayers}",
+                    text = "${match.roomCode} · ${roomRules.mode.label} · ${if (roomRules.killRequiredForHome) "Kill" else "No Kill"}$feeTag · ${match.memberUids.size}/${match.maxPlayers}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MutedIvory,
                 )
@@ -757,14 +883,14 @@ private fun LocalModeDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_3_ai_button"),
                 ) {
-                    Text("Solo vs 3 AI (4P)")
+                    Text("Solo vs 3 CPU (4P)")
                 }
                 OutlinedButton(
                     onClick = { onSelect(1, 2) },
                     border = BorderStroke(1.dp, GlassBorder),
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("local_vs_1_ai_button"),
                 ) {
-                    Text("Duel vs 1 AI (2P)", color = IvoryText)
+                    Text("Duel vs 1 CPU (2P)", color = IvoryText)
                 }
                 OutlinedButton(
                     onClick = { onSelect(totalPlayers, totalPlayers) },

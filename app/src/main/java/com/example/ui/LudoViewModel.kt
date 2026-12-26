@@ -3,6 +3,9 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdminConfig
+import com.example.data.CoinRewardSummary
+import com.example.data.EconomyConfig
 import com.example.data.LudoMatch
 import com.example.data.LudoRepository
 import com.example.data.UiState
@@ -37,7 +40,10 @@ class LudoViewModel(
     private val repository: LudoRepository,
     val currentUserId: String,
     initialDisplayName: String,
+    val currentUserEmail: String = "",
 ) : ViewModel() {
+
+    val isAdmin: Boolean = AdminConfig.isAdminEmail(currentUserEmail)
 
     private val _screen = MutableStateFlow<AppScreen>(AppScreen.Lobby)
     val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -99,6 +105,47 @@ class LudoViewModel(
     private val _characterLook = MutableStateFlow(CharacterLook.defaultForSeat(0))
     val characterLook: StateFlow<CharacterLook> = _characterLook.asStateFlow()
 
+    private val _selectedEntryFee = MutableStateFlow(0L)
+    val selectedEntryFee: StateFlow<Long> = _selectedEntryFee.asStateFlow()
+
+    private val _lastRewardSummary = MutableStateFlow<CoinRewardSummary?>(null)
+    val lastRewardSummary: StateFlow<CoinRewardSummary?> = _lastRewardSummary.asStateFlow()
+
+    private val _walletStatusMessage = MutableStateFlow<String?>(null)
+    val walletStatusMessage: StateFlow<String?> = _walletStatusMessage.asStateFlow()
+
+    private val _isClaimingDaily = MutableStateFlow(false)
+    val isClaimingDaily: StateFlow<Boolean> = _isClaimingDaily.asStateFlow()
+
+    val economyConfig: StateFlow<EconomyConfig> = repository.observeEconomyConfig()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), EconomyConfig())
+
+    val adminUsers: StateFlow<UiState<List<UserProfile>>> = if (isAdmin) {
+        repository.observeAllUsers()
+            .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
+            .catch { error ->
+                val fe = unwrapFirestoreError(error)
+                if (fe == null && error is CancellationException) throw error
+                emit(UiState.Error(fe?.message ?: error.message ?: "Unable to load players"))
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
+
+    val adminMatches: StateFlow<UiState<List<LudoMatch>>> = if (isAdmin) {
+        repository.observeAllMatchesAdmin()
+            .map<List<LudoMatch>, UiState<List<LudoMatch>>> { UiState.Success(it) }
+            .catch { error ->
+                val fe = unwrapFirestoreError(error)
+                if (fe == null && error is CancellationException) throw error
+                emit(UiState.Error(fe?.message ?: error.message ?: "Unable to load tables"))
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+    } else {
+        MutableStateFlow(UiState.Success(emptyList()))
+    }
+
     val userProfile: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
         .catch { error ->
@@ -121,7 +168,12 @@ class LudoViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureUserProfile(currentUserId, defaultDisplayName)
+            repository.ensureUserProfile(
+                uid = currentUserId,
+                rawName = defaultDisplayName,
+                email = currentUserEmail,
+                startingCoins = economyConfig.value.startingCoins,
+            )
         }
         viewModelScope.launch {
             userProfile.collect { state ->
@@ -133,6 +185,53 @@ class LudoViewModel(
                     _characterLook.value = CharacterLook.decode(profile.characterLook, fallbackSeat = 0)
                 }
             }
+        }
+    }
+
+    fun canClaimDailyBonus(): Boolean {
+        val profile = (userProfile.value as? UiState.Success)?.data ?: return false
+        val todayEpochDay = System.currentTimeMillis() / 86_400_000L
+        return todayEpochDay > profile.lastDailyClaimDay
+    }
+
+    fun claimDailyBonus() {
+        if (_isClaimingDaily.value) return
+        _isClaimingDaily.value = true
+        _walletStatusMessage.value = null
+        viewModelScope.launch {
+            val bonus = economyConfig.value.dailyBonusCoins
+            val result = repository.claimDailyBonus(currentUserId, bonus)
+            _isClaimingDaily.value = false
+            result.onSuccess {
+                _walletStatusMessage.value = "+$bonus Gold Coins claimed!"
+            }.onFailure { err ->
+                _walletStatusMessage.value = err.message ?: "Already claimed today."
+            }
+        }
+    }
+
+    fun clearWalletStatus() {
+        _walletStatusMessage.value = null
+    }
+
+    fun adminUpdateUser(targetUid: String, coins: Long, rating: Long, title: String, onDone: (Result<Unit>) -> Unit) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            onDone(repository.adminUpdateUser(targetUid, coins, rating, title))
+        }
+    }
+
+    fun adminDeleteMatch(matchId: String, onDone: (Result<Unit>) -> Unit) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            onDone(repository.adminDeleteMatch(matchId))
+        }
+    }
+
+    fun adminSaveEconomy(config: EconomyConfig, onDone: (Result<Unit>) -> Unit) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            onDone(repository.updateEconomyConfig(config))
         }
     }
 
@@ -263,10 +362,11 @@ class LudoViewModel(
         val seatTypes = LudoGameEngine.buildLocalSeatTypes(humanPlayers, totalPlayers)
         val currentName = _displayName.value
         val currentLook = _characterLook.value
+        _lastRewardSummary.value = null
         val seatNames = List(4) { seat ->
             when (seatTypes[seat]) {
                 SeatType.HUMAN -> if (humanPlayers == 1) currentName else if (seat == 0) currentName else "Player ${seat + 1}"
-                SeatType.BOT -> listOf("Ruby AI", "Emerald AI", "Amber AI", "Sapphire AI")[seat]
+                SeatType.BOT -> listOf("Ruby CPU", "Emerald CPU", "Amber CPU", "Sapphire CPU")[seat]
                 SeatType.EMPTY -> "Closed"
             }
         }
@@ -312,11 +412,12 @@ class LudoViewModel(
         }
     }
 
-    fun createPrivateRoom(rules: GameRules = _selectedRules.value) {
+    fun createPrivateRoom(rules: GameRules = _selectedRules.value, entryFee: Long = _selectedEntryFee.value) {
         if (_isBusy.value) return
         _isBusy.value = true
         _errorMessage.value = null
         _selectedRules.value = rules
+        _selectedEntryFee.value = entryFee
         viewModelScope.launch {
             val result = repository.createMatch(
                 displayName = _displayName.value,
@@ -324,6 +425,7 @@ class LudoViewModel(
                 publicMatch = false,
                 hostLook = _characterLook.value,
                 rules = rules,
+                entryFee = entryFee,
             )
             _isBusy.value = false
             result.onSuccess { match -> enterOnlineMatch(match) }
@@ -363,6 +465,7 @@ class LudoViewModel(
         botJob?.cancel()
         statsRecordedForMatch = false
         sessionCaptures = 0
+        _lastRewardSummary.value = null
         _activeMatch.value = match
         val initial = match.toGameState()
         _gameState.value = initial
@@ -414,8 +517,10 @@ class LudoViewModel(
                     } else if (live.status == LudoMatch.STATUS_FINISHED && !statsRecordedForMatch) {
                         val won = incoming.winnerSeat == live.seatIndexFor(currentUserId)
                         statsRecordedForMatch = true
+                        val reward = computeCoinReward(won = won, captures = sessionCaptures, match = live)
+                        _lastRewardSummary.value = reward
                         viewModelScope.launch {
-                            repository.recordMatchResult(currentUserId, won, sessionCaptures)
+                            repository.recordMatchResult(currentUserId, won, sessionCaptures, reward.totalCoins)
                         }
                     }
 
@@ -481,10 +586,31 @@ class LudoViewModel(
         } else if (outcome.wonMatch && !statsRecordedForMatch) {
             val won = outcome.nextState.winnerSeat == 0
             statsRecordedForMatch = true
+            val reward = computeCoinReward(won = won, captures = sessionCaptures, match = null)
+            _lastRewardSummary.value = reward
             viewModelScope.launch {
-                repository.recordMatchResult(currentUserId, won, sessionCaptures)
+                repository.recordMatchResult(currentUserId, won, sessionCaptures, reward.totalCoins)
             }
         }
+    }
+
+    private fun computeCoinReward(won: Boolean, captures: Int, match: LudoMatch?): CoinRewardSummary {
+        val econ = economyConfig.value
+        val base = if (won) econ.winRewardCoins else econ.participationRewardCoins
+        val capBonus = captures.coerceAtLeast(0) * econ.captureRewardCoins
+        val pot = if (won && match != null && match.entryFee > 0L) {
+            match.entryFee * match.memberUids.size.coerceAtLeast(2)
+        } else {
+            0L
+        }
+        val total = (base + capBonus + pot).coerceIn(0L, 4500L)
+        return CoinRewardSummary(
+            won = won,
+            totalCoins = total,
+            prizePot = pot,
+            baseReward = base,
+            captureBonus = capBonus,
+        )
     }
 
     fun moveSingleLegalPawnIfAvailable() {
@@ -526,7 +652,7 @@ class LudoViewModel(
         if (state.turnPhase == TurnPhase.FINISHED) return
         if (state.seatTypes[state.currentTurn] != SeatType.BOT) return
 
-        // In online multiplayer, only the host drives AI bot seats so moves never collide
+        // In online multiplayer, only the host drives CPU seats so moves never collide
         if (scr.isOnline) {
             val match = _activeMatch.value ?: return
             if (match.hostUid != currentUserId) return

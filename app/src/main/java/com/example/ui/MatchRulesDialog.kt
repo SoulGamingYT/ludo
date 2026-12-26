@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.LudoMatch
 import com.example.game3d.GameMode
 import com.example.game3d.GameRules
 import com.example.ui.theme.BurnishedGold
@@ -43,16 +47,20 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.WalnutSurfaceElevated
 import com.example.ui.theme.WalnutSurfaceHigh
 
-/** Modal dialog for configuring Ludo mode (Classic/Quick) and room rules before creating/starting a match. */
+/** Modal dialog for configuring Ludo mode (Classic/Quick), optional coin entry stake, and room rules. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MatchRulesDialog(
     initialRules: GameRules,
     title: String = "Match Rules & Settings",
     confirmLabel: String = "Apply Rules",
+    showEntryFee: Boolean = false,
+    initialEntryFee: Long = 0L,
     onDismiss: () -> Unit,
-    onConfirm: (GameRules) -> Unit,
+    onConfirm: (GameRules, Long) -> Unit,
 ) {
     var draft by remember(initialRules) { mutableStateOf(initialRules) }
+    var draftFee by remember(initialEntryFee) { mutableLongStateOf(initialEntryFee) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -167,11 +175,49 @@ fun MatchRulesDialog(
                     onCheckedChange = { draft = draft.copy(threeSixesCancel = it) },
                     tag = "rule_three_sixes",
                 )
+
+                if (showEntryFee) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Table Entry Stake (Gold Coins)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ChampagneGold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LudoMatch.ENTRY_FEE_OPTIONS.forEach { fee ->
+                            val selected = draftFee == fee
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) BurnishedGold else WalnutSurfaceHigh,
+                                border = BorderStroke(1.dp, if (selected) ChampagneGold else GlassBorder),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clickable { draftFee = fee }
+                                    .testTag("entry_fee_$fee"),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                ) {
+                                    Text(
+                                        text = if (fee == 0L) "Free" else formatCoins(fee),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) ObsidianBg else IvoryText,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(draft) },
+                onClick = { onConfirm(draft, draftFee) },
                 colors = ButtonDefaults.buttonColors(containerColor = BurnishedGold, contentColor = ObsidianBg),
                 modifier = Modifier.testTag("confirm_rules_button"),
             ) {

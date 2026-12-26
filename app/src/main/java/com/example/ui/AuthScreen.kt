@@ -138,7 +138,7 @@ fun AuthScreen(
                     modifier = Modifier.size(92.dp),
                 ) {
                     AsyncImage(
-                        model = R.drawable.ic_ludo_launcher_src_1798192058401,
+                        model = R.drawable.ic_ludo_premium_src_1798284388558,
                         contentDescription = stringResource(R.string.content_desc_app_emblem),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

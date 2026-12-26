@@ -178,12 +178,17 @@ fun WaitingRoomScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     val roomRules = GameRules.decode(match?.rules)
+                    val badges = buildList {
+                        addAll(roomRules.summaryBadges())
+                        val fee = match?.entryFee ?: 0L
+                        if (fee > 0L) add("Stake: ${formatCoins(fee)} Coins")
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        roomRules.summaryBadges().forEach { badge ->
+                        badges.forEach { badge ->
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = BurnishedGold.copy(alpha = 0.14f),

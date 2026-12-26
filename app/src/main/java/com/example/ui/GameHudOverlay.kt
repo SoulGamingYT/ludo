@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.CoinRewardSummary
 import com.example.game3d.LudoGameEngine
 import com.example.game3d.LudoGameState
 import com.example.game3d.SeatType
@@ -90,6 +92,7 @@ fun GameHudOverlay(
     onToggleMute: () -> Unit,
     onLeave: () -> Unit,
     onPlayAgain: () -> Unit,
+    rewardSummary: CoinRewardSummary? = null,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onLeave)
@@ -532,7 +535,34 @@ fun GameHudOverlay(
                             style = MaterialTheme.typography.titleMedium,
                             color = IvoryText,
                         )
-                        Spacer(modifier = Modifier.height(24.dp))
+                        if (rewardSummary != null && rewardSummary.totalCoins > 0L) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = BurnishedGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, ChampagneGold),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MonetizationOn,
+                                        contentDescription = "Gold Coins earned",
+                                        tint = ChampagneGold,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "+${formatCoins(rewardSummary.totalCoins)} Gold Coins",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ChampagneGold,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(22.dp))
                         Button(
                             onClick = onPlayAgain,
                             colors = ButtonDefaults.buttonColors(

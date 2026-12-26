@@ -43,9 +43,14 @@ class SoundAndHaptics(context: Context) {
     }
 
     fun playDiceBounce(intensity: Float) {
-        val amp = intensity.coerceIn(0.18f, 1f)
-        hapticClick((10 + amp * 12).toLong(), (60 + amp * 110).toInt())
-        playToneAsync(buildWoodClick(freq = 280f + amp * 160f, gain = amp * 0.45f))
+        val amp = intensity.coerceIn(0.14f, 1f)
+        hapticClick((8 + amp * 13).toLong(), (45 + amp * 125).toInt())
+        playToneAsync(buildIvoryClack(freq = 310f + amp * 260f, gain = amp * 0.52f))
+    }
+
+    fun playCoinChime() {
+        hapticClick(18L, 110)
+        playToneAsync(buildChord(floatArrayOf(1046.5f, 1318.5f, 1567.98f), 0.28f, 0.28f))
     }
 
     fun playPawnHop() {
@@ -125,6 +130,25 @@ class SoundAndHaptics(context: Context) {
             val env = exp(-t * 58f)
             val body = sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * freq * 2.1 * t) * 0.28
             out[i] = (body * env * gain * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun buildIvoryClack(freq: Float, gain: Float): ShortArray {
+        val durationSec = 0.078f
+        val count = (sampleRate * durationSec).toInt()
+        val out = ShortArray(count)
+        val rng = Random(freq.toInt())
+        for (i in 0 until count) {
+            val t = i.toFloat() / sampleRate
+            val woodEnv = exp(-t * 48f)
+            val clickEnv = exp(-t * 175f)
+            val body = sin(2.0 * PI * freq * t) * 0.50 +
+                sin(2.0 * PI * freq * 1.92 * t) * 0.28 +
+                sin(2.0 * PI * freq * 3.15 * t) * 0.14
+            val transient = (rng.nextFloat() * 2f - 1f) * 0.42f * clickEnv
+            val sample = body * woodEnv + transient
+            out[i] = (sample * gain * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }

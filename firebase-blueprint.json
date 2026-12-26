@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Player profile and match statistics for Ludo 3D, isolated per authenticated user.",
+      "description": "Player profile, statistics, and Gold Coin wallet for Ludo Premium.",
       "type": "object",
       "properties": {
         "userId": {
@@ -12,6 +12,10 @@
         "displayName": {
           "type": "string",
           "description": "Player display name shown in lobbies and matches (1-24 chars)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional Google account email for admin directory lookup."
         },
         "title": {
           "type": "string",
@@ -23,7 +27,19 @@
         },
         "characterLook": {
           "type": "string",
-          "description": "Optional encoded 3D seated character configuration (style|skin|outfit|hair|accessory)."
+          "description": "Optional encoded 3D seated character configuration."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Player Gold Coin wallet balance (0 - 100,000,000)."
+        },
+        "totalCoinsEarned": {
+          "type": "integer",
+          "description": "Lifetime Gold Coins earned."
+        },
+        "lastDailyClaimDay": {
+          "type": "integer",
+          "description": "UTC epoch day number of the last daily bonus claim."
         },
         "wins": {
           "type": "integer",
@@ -63,124 +79,61 @@
         "updatedAt"
       ]
     },
+    "EconomyConfig": {
+      "title": "EconomyConfig",
+      "description": "Global coin reward rates and optional lobby banner managed exclusively by admin.",
+      "type": "object",
+      "properties": {
+        "startingCoins": { "type": "integer" },
+        "dailyBonusCoins": { "type": "integer" },
+        "winRewardCoins": { "type": "integer" },
+        "captureRewardCoins": { "type": "integer" },
+        "participationRewardCoins": { "type": "integer" },
+        "maintenanceBanner": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "startingCoins",
+        "dailyBonusCoins",
+        "winRewardCoins",
+        "captureRewardCoins",
+        "participationRewardCoins",
+        "updatedAt"
+      ]
+    },
     "LudoMatch": {
       "title": "LudoMatch",
       "description": "Real-time multiplayer Ludo match room and synchronized board state.",
       "type": "object",
       "properties": {
-        "roomCode": {
-          "type": "string",
-          "description": "Uppercase alphanumeric room code (e.g. AB12CD)."
-        },
-        "hostUid": {
-          "type": "string",
-          "description": "Firebase Auth UID of the match host."
-        },
-        "status": {
-          "type": "string",
-          "enum": ["waiting", "playing", "finished"],
-          "description": "Lifecycle status of the match."
-        },
-        "publicMatch": {
-          "type": "boolean",
-          "description": "Whether this match appears in public real-time matchmaking."
-        },
-        "maxPlayers": {
-          "type": "integer",
-          "enum": [2, 4],
-          "description": "Target number of player seats (2 or 4)."
-        },
-        "memberUids": {
-          "type": "array",
-          "description": "Bounded list (1-4) of participating human player UIDs."
-        },
-        "seatUids": {
-          "type": "array",
-          "description": "Fixed 4-element list mapping seat index (0-3) to UID or empty string."
-        },
-        "seatNames": {
-          "type": "array",
-          "description": "Fixed 4-element list mapping seat index (0-3) to display name."
-        },
-        "seatTypes": {
-          "type": "array",
-          "description": "Fixed 4-element list mapping seat index (0-3) to human, bot, or empty."
-        },
-        "seatLooks": {
-          "type": "array",
-          "description": "Optional fixed 4-element list mapping seat index (0-3) to encoded 3D character look strings."
-        },
-        "currentTurn": {
-          "type": "integer",
-          "description": "Active seat index (0-3)."
-        },
-        "turnPhase": {
-          "type": "string",
-          "enum": ["ROLL", "MOVE", "FINISHED"],
-          "description": "Current turn state."
-        },
-        "lastDiceValue": {
-          "type": "integer",
-          "description": "Last rolled die value (0-6)."
-        },
-        "lastDiceSeed": {
-          "type": "integer",
-          "description": "Deterministic physics seed so all clients replay the exact same 3D roll."
-        },
-        "consecutiveSixes": {
-          "type": "integer",
-          "description": "Consecutive sixes rolled in the current turn (0-3)."
-        },
-        "rollSeq": {
-          "type": "integer",
-          "description": "Monotonically increasing dice roll counter."
-        },
-        "moveSeq": {
-          "type": "integer",
-          "description": "Monotonically increasing pawn move counter."
-        },
-        "lastMovedPawn": {
-          "type": "integer",
-          "description": "Global pawn index (0-15) last moved, or -1."
-        },
-        "lastCapturedPawn": {
-          "type": "integer",
-          "description": "Global pawn index (0-15) last captured, or -1."
-        },
-        "pawns": {
-          "type": "array",
-          "description": "Fixed 16-element array of relative step positions (-1 yard, 0-50 track, 51-55 home stretch, 56 finished, 60 outer loop step 51)."
-        },
-        "rules": {
-          "type": "string",
-          "description": "Optional encoded match rules string (mode|killRequired|singlePawnWins|safeStars|threeSixes|openOneOrSix|stackSixes)."
-        },
-        "pendingRolls": {
-          "type": "array",
-          "description": "Optional banked dice values waiting to be played during the active turn."
-        },
-        "hasBonusRoll": {
-          "type": "boolean",
-          "description": "Optional flag indicating the active player may roll the die right now."
-        },
-        "seatKills": {
-          "type": "array",
-          "description": "Optional fixed 4-element array tracking opponent captures per seat."
-        },
-        "winnerSeat": {
-          "type": "integer",
-          "description": "Winning seat index (0-3), or -1 if unfinished."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Creation timestamp written with FieldValue.serverTimestamp()."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last update timestamp written with FieldValue.serverTimestamp()."
-        }
+        "roomCode": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "publicMatch": { "type": "boolean" },
+        "maxPlayers": { "type": "integer", "enum": [2, 4] },
+        "entryFee": { "type": "integer", "description": "Optional Gold Coin table entry stake (0 - 100000)." },
+        "memberUids": { "type": "array" },
+        "seatUids": { "type": "array" },
+        "seatNames": { "type": "array" },
+        "seatTypes": { "type": "array" },
+        "seatLooks": { "type": "array" },
+        "currentTurn": { "type": "integer" },
+        "turnPhase": { "type": "string", "enum": ["ROLL", "MOVE", "FINISHED"] },
+        "lastDiceValue": { "type": "integer" },
+        "lastDiceSeed": { "type": "integer" },
+        "consecutiveSixes": { "type": "integer" },
+        "rollSeq": { "type": "integer" },
+        "moveSeq": { "type": "integer" },
+        "lastMovedPawn": { "type": "integer" },
+        "lastCapturedPawn": { "type": "integer" },
+        "pawns": { "type": "array" },
+        "rules": { "type": "string" },
+        "pendingRolls": { "type": "array" },
+        "hasBonusRoll": { "type": "boolean" },
+        "seatKills": { "type": "array" },
+        "winnerSeat": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "roomCode",
@@ -210,16 +163,16 @@
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
-      "description": "Private owner-scoped player profile and stats."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated player profile and Gold Coin wallet; admin may read/manage all players."
     },
     "/matches/{matchId}": {
-      "schema": {
-        "$ref": "#/entities/LudoMatch"
-      },
-      "description": "Shared real-time Ludo matchmaking lobbies and active match states."
+      "schema": { "$ref": "#/entities/LudoMatch" },
+      "description": "Shared real-time Ludo lobbies and active matches; admin may inspect or close any room."
+    },
+    "/config/economy": {
+      "schema": { "$ref": "#/entities/EconomyConfig" },
+      "description": "Global coin reward rates and optional banner; signed-in read, admin-only write."
     }
   }
 }

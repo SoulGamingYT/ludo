@@ -130,10 +130,12 @@ private fun AppNavigation() {
 
         else -> {
             val uid = user.uid
-            val displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Player"
+            val email = user.email.orEmpty()
+            val displayName = user.displayName ?: email.substringBefore("@").ifBlank { "Player" }
             key(uid) {
                 AuthenticatedLudoHost(
                     currentUserId = uid,
+                    currentUserEmail = email,
                     initialDisplayName = displayName,
                     onSignOut = {
                         signOutGoogle(credentialManager, scope) {
@@ -157,7 +159,7 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
 
     fun newOfflineState(): LudoGameState {
         val seatTypes = LudoGameEngine.buildLocalSeatTypes(humanCount = 1, totalPlayers = 4)
-        val seatNames = listOf("You", "Emerald AI", "Amber AI", "Sapphire AI")
+        val seatNames = listOf("You", "Emerald CPU", "Amber CPU", "Sapphire CPU")
         return LudoGameState(
             seatTypes = seatTypes,
             seatNames = seatNames,
@@ -350,6 +352,7 @@ private fun OfflineLudoHost(onExit: () -> Unit) {
 @Composable
 private fun AuthenticatedLudoHost(
     currentUserId: String,
+    currentUserEmail: String,
     initialDisplayName: String,
     onSignOut: () -> Unit,
 ) {
@@ -366,6 +369,7 @@ private fun AuthenticatedLudoHost(
                     repository = LudoRepository(db),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
+                    currentUserEmail = currentUserEmail,
                 )
             }
         },
@@ -379,6 +383,12 @@ private fun AuthenticatedLudoHost(
     val activeMatch by viewModel.activeMatch.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val openLobbiesState by viewModel.openLobbies.collectAsStateWithLifecycle()
+    val economyConfig by viewModel.economyConfig.collectAsStateWithLifecycle()
+    val adminUsersState by viewModel.adminUsers.collectAsStateWithLifecycle()
+    val adminMatchesState by viewModel.adminMatches.collectAsStateWithLifecycle()
+    val isClaimingDaily by viewModel.isClaimingDaily.collectAsStateWithLifecycle()
+    val walletStatusMessage by viewModel.walletStatusMessage.collectAsStateWithLifecycle()
+    val lastRewardSummary by viewModel.lastRewardSummary.collectAsStateWithLifecycle()
     val preferredCount by viewModel.preferredPlayerCount.collectAsStateWithLifecycle()
     val selectedRules by viewModel.selectedRules.collectAsStateWithLifecycle()
     val selectedRollIndex by viewModel.selectedRollIndex.collectAsStateWithLifecycle()
@@ -470,6 +480,13 @@ private fun AuthenticatedLudoHost(
                     characterLook = characterLook,
                     profileState = profileState,
                     openLobbiesState = openLobbiesState,
+                    economyConfig = economyConfig,
+                    isAdmin = viewModel.isAdmin,
+                    adminUsersState = adminUsersState,
+                    adminMatchesState = adminMatchesState,
+                    canClaimDaily = viewModel.canClaimDailyBonus(),
+                    isClaimingDaily = isClaimingDaily,
+                    walletStatusMessage = walletStatusMessage,
                     preferredPlayerCount = preferredCount,
                     selectedRules = selectedRules,
                     isBusy = isBusy,
@@ -481,6 +498,11 @@ private fun AuthenticatedLudoHost(
                     onJoinByCode = viewModel::joinRoomByCode,
                     onStartLocalMatch = viewModel::startLocalMatch,
                     onSaveProfile = viewModel::updateProfile,
+                    onClaimDailyBonus = viewModel::claimDailyBonus,
+                    onClearWalletStatus = viewModel::clearWalletStatus,
+                    onAdminUpdateUser = viewModel::adminUpdateUser,
+                    onAdminDeleteMatch = viewModel::adminDeleteMatch,
+                    onAdminSaveEconomy = viewModel::adminSaveEconomy,
                     onDismissError = viewModel::dismissError,
                     onSignOut = onSignOut,
                 )
@@ -517,6 +539,7 @@ private fun AuthenticatedLudoHost(
                     onToggleMute = viewModel::toggleMute,
                     onLeave = viewModel::leaveCurrentScreen,
                     onPlayAgain = viewModel::playAgain,
+                    rewardSummary = lastRewardSummary,
                 )
             }
         }

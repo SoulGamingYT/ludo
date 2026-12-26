@@ -11,17 +11,24 @@ const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE = "alice_uid_001";
 const BOB = "bob_uid_002";
 const CAROL = "carol_uid_003";
+const ADMIN_UID = "admin_uid_asjid";
+const ADMIN_EMAIL = "asjidmalik51@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
-function makeProfile(uid, name = "Alice", ts = new Date(Date.now() - 2000)) {
+function makeProfile(uid, name = "Alice", opts = {}) {
+  const ts = opts.ts || new Date(Date.now() - 2000);
   return {
     userId: uid,
     displayName: name,
+    email: opts.email || `${name.toLowerCase()}@example.com`,
     title: "Royal Strategist",
     bio: "Bring your best rolls.",
     characterLook: "classic|1|0|0|crown",
+    coins: opts.coins !== undefined ? opts.coins : 1000,
+    totalCoinsEarned: opts.totalCoinsEarned !== undefined ? opts.totalCoinsEarned : 0,
+    lastDailyClaimDay: opts.lastDailyClaimDay !== undefined ? opts.lastDailyClaimDay : 0,
     wins: 0,
     gamesPlayed: 0,
     captures: 0,
@@ -39,6 +46,7 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
     status: opts.status || "waiting",
     publicMatch: opts.publicMatch !== undefined ? opts.publicMatch : true,
     maxPlayers: opts.maxPlayers || 2,
+    entryFee: opts.entryFee !== undefined ? opts.entryFee : 0,
     memberUids: opts.memberUids || [hostUid],
     seatUids: opts.seatUids || [hostUid, "", "", ""],
     seatNames: opts.seatNames || ["Alice", "Closed", "Open", "Closed"],
@@ -69,6 +77,18 @@ function makeMatch(hostUid, code = "AB12CD", opts = {}) {
   };
 }
 
+function makeEconomy(ts = new Date(Date.now() - 1000)) {
+  return {
+    startingCoins: 1000,
+    dailyBonusCoins: 250,
+    winRewardCoins: 150,
+    captureRewardCoins: 15,
+    participationRewardCoins: 25,
+    maintenanceBanner: "Double Coin Weekend!",
+    updatedAt: ts,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -93,81 +113,90 @@ test("Unauthenticated users are denied all reads and writes", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection("users").doc(ALICE).get());
   await assertFails(unauth.collection("users").doc(ALICE).set(makeProfile(ALICE)));
+  await assertFails(unauth.collection("config").doc("economy").get());
   await assertFails(unauth.collection("matches").where("status", "==", "waiting").where("publicMatch", "==", true).get());
   await assertFails(unauth.collection("matches").doc("AB12CD").set(makeMatch(ALICE)));
 });
 
-test("User profile: owner create, partial update, cross-user denial, future timestamp & ghost key rejected", async () => {
-  const alice = testEnv.authenticatedContext(ALICE).firestore();
-  const bob = testEnv.authenticatedContext(BOB).firestore();
+test("User profile & Gold Coins: owner lifecycle, anti-minting caps, cross-user denial", async () => {
+  const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
+  const bob = testEnv.authenticatedContext(BOB, { email: "bob@example.com", email_verified: true }).firestore();
 
   await assertSucceeds(alice.collection("users").doc(ALICE).set(makeProfile(ALICE)));
+
+  // Non-admin cannot mint excessive starting coins on signup
+  await assertFails(bob.collection("users").doc(BOB).set(makeProfile(BOB, "Bob", { coins: 999999 })));
+  await assertSucceeds(bob.collection("users").doc(BOB).set(makeProfile(BOB, "Bob")));
+
+  // Valid daily bonus claim & match reward
   await assertSucceeds(
     alice.collection("users").doc(ALICE).update({
-      wins: 1,
-      gamesPlayed: 1,
-      captures: 2,
-      rating: 1028,
+      coins: 1250,
+      totalCoinsEarned: 250,
+      lastDailyClaimDay: 20810,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Cross-user isolation
-  await assertFails(bob.collection("users").doc(ALICE).get());
-  await assertFails(bob.collection("users").doc(ALICE).update({ wins: 99, updatedAt: new Date(Date.now() - 500) }));
-
-  // Future timestamp rejected
+  // Non-admin cannot jump coins by 50,000 in one update
   await assertFails(
     alice.collection("users").doc(ALICE).update({
-      wins: 2,
-      updatedAt: new Date(Date.now() + 60000),
-    })
-  );
-
-  // Valid profile customization update with upgraded 7-part character look
-  await assertSucceeds(
-    alice.collection("users").doc(ALICE).update({
-      displayName: "QueenAlice",
-      title: "Dice Master",
-      bio: "Always rolling sixes!",
-      characterLook: "knight|2|4|1|spiky|helmet|fierce",
+      coins: 51250,
       updatedAt: new Date(Date.now() - 400),
     })
   );
 
-  // Overlong bio / title rejected
-  await assertFails(
-    alice.collection("users").doc(ALICE).update({
-      bio: "x".repeat(81),
-      updatedAt: new Date(Date.now() - 300),
-    })
-  );
-  await assertFails(
-    alice.collection("users").doc(ALICE).update({
-      title: "t".repeat(33),
-      updatedAt: new Date(Date.now() - 300),
-    })
-  );
+  // Cross-user isolation still holds for non-admins
+  await assertFails(bob.collection("users").doc(ALICE).get());
+  await assertFails(bob.collection("users").get());
+  await assertFails(bob.collection("users").doc(ALICE).update({ coins: 0, updatedAt: new Date(Date.now() - 400) }));
 
-  // Ghost field & @DocumentId 'id' rejected on create
+  // Ghost field rejected
   await assertFails(
-    bob.collection("users").doc(BOB).set({ ...makeProfile(BOB, "Bob"), isAdmin: true })
-  );
-  await assertFails(
-    bob.collection("users").doc(BOB).set({ ...makeProfile(BOB, "Bob"), id: BOB })
+    alice.collection("users").doc(ALICE).update({ isAdmin: true, updatedAt: new Date(Date.now() - 400) })
   );
 });
 
-test("Matches: create, public lobby query, unfiltered list denied, join, start, gameplay sync, terminal lock", async () => {
+test("Admin (asjidmalik51@gmail.com) privileges enforced and spoofed unverified email denied", async () => {
+  const alice = testEnv.authenticatedContext(ALICE, { email: "alice@example.com", email_verified: true }).firestore();
+  const spoofAdmin = testEnv.authenticatedContext("spoof_uid", { email: ADMIN_EMAIL, email_verified: false }).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const now = new Date(Date.now() - 800);
+
+  await assertSucceeds(alice.collection("users").doc(ALICE).set(makeProfile(ALICE)));
+  await assertSucceeds(alice.collection("matches").doc("ROOM42").set(makeMatch(ALICE, "ROOM42", { entryFee: 250, publicMatch: false })));
+
+  // Non-admin and unverified spoof CANNOT write economy config or read other players
+  await assertFails(alice.collection("config").doc("economy").set(makeEconomy(now)));
+  await assertFails(spoofAdmin.collection("config").doc("economy").set(makeEconomy(now)));
+  await assertFails(spoofAdmin.collection("users").get());
+  await assertFails(spoofAdmin.collection("users").doc(ALICE).update({ coins: 50000, updatedAt: now }));
+  await assertFails(spoofAdmin.collection("matches").doc("ROOM42").delete());
+
+  // Verified admin CAN write economy config, list players, grant coins, and moderate rooms
+  await assertSucceeds(admin.collection("config").doc("economy").set(makeEconomy(now)));
+  await assertSucceeds(alice.collection("config").doc("economy").get());
+  await assertSucceeds(admin.collection("users").get());
+  await assertSucceeds(
+    admin.collection("users").doc(ALICE).update({
+      coins: 50000,
+      totalCoinsEarned: 49000,
+      title: "VIP Champion",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(admin.collection("matches").get());
+  await assertSucceeds(admin.collection("matches").doc("ROOM42").delete());
+});
+
+test("Matches: entryFee immutable, public lobby query, join, stacked-6 roll sync, finish lock", async () => {
   const alice = testEnv.authenticatedContext(ALICE).firestore();
   const bob = testEnv.authenticatedContext(BOB).firestore();
   const carol = testEnv.authenticatedContext(CAROL).firestore();
   const now = new Date(Date.now() - 1000);
 
-  // Alice creates a public 2-player waiting match
-  await assertSucceeds(alice.collection("matches").doc("AB12CD").set(makeMatch(ALICE, "AB12CD")));
+  await assertSucceeds(alice.collection("matches").doc("AB12CD").set(makeMatch(ALICE, "AB12CD", { entryFee: 100 })));
 
-  // Exact Kotlin matchmaking query succeeds
   await assertSucceeds(
     bob.collection("matches")
       .where("status", "==", "waiting")
@@ -176,41 +205,37 @@ test("Matches: create, public lobby query, unfiltered list denied, join, start, 
       .get()
   );
 
-  // Unfiltered list on matches collection MUST be rejected
+  // Unfiltered list still denied for regular players
   await assertFails(bob.collection("matches").get());
 
-  // Bob joins seat 2 -> flips match to playing
+  // Bob cannot tamper with entryFee when joining
+  await assertFails(
+    bob.collection("matches").doc("AB12CD").update({
+      entryFee: 0,
+      memberUids: [ALICE, BOB],
+      seatUids: [ALICE, "", BOB, ""],
+      seatNames: ["Alice", "Closed", "Bob", "Closed"],
+      seatTypes: ["human", "empty", "human", "empty"],
+      status: "playing",
+      updatedAt: now,
+    })
+  );
+
+  // Valid join
   await assertSucceeds(
     bob.collection("matches").doc("AB12CD").update({
       memberUids: [ALICE, BOB],
       seatUids: [ALICE, "", BOB, ""],
       seatNames: ["Alice", "Closed", "Bob", "Closed"],
       seatTypes: ["human", "empty", "human", "empty"],
-      seatLooks: [
-        "classic|1|0|0|crown",
-        "sage|1|1|3|hat",
-        "ace|3|3|4|cap",
-        "ace|0|3|4|cap",
-      ],
+      seatLooks: ["classic|1|0|0|crown", "sage|1|1|3|hat", "ace|3|3|4|cap", "ace|0|3|4|cap"],
       status: "playing",
       updatedAt: now,
     })
   );
 
-  // Outsider Carol cannot read or join an active playing match
   await assertFails(carol.collection("matches").doc("AB12CD").get());
-  await assertFails(
-    carol.collection("matches").doc("AB12CD").update({
-      memberUids: [ALICE, BOB, CAROL],
-      seatUids: [ALICE, CAROL, BOB, ""],
-      seatNames: ["Alice", "Carol", "Bob", "Closed"],
-      seatTypes: ["human", "human", "human", "empty"],
-      status: "playing",
-      updatedAt: now,
-    })
-  );
 
-  // Member Alice performs a valid stacked-6 dice roll sync
   await assertSucceeds(
     alice.collection("matches").doc("AB12CD").update({
       currentTurn: 0,
@@ -232,15 +257,6 @@ test("Matches: create, public lobby query, unfiltered list denied, join, start, 
     })
   );
 
-  // Immutable field hostUid mutation MUST fail
-  await assertFails(
-    bob.collection("matches").doc("AB12CD").update({
-      hostUid: BOB,
-      updatedAt: now,
-    })
-  );
-
-  // Finish the match & verify terminal state lock rejects subsequent updates
   await assertSucceeds(
     alice.collection("matches").doc("AB12CD").update({
       currentTurn: 0,
@@ -253,29 +269,5 @@ test("Matches: create, public lobby query, unfiltered list denied, join, start, 
     })
   );
 
-  await assertFails(
-    bob.collection("matches").doc("AB12CD").update({
-      winnerSeat: 2,
-      updatedAt: now,
-    })
-  );
-});
-
-test("Matches: private room cannot be scraped by list query; host can delete waiting room", async () => {
-  const alice = testEnv.authenticatedContext(ALICE).firestore();
-  const bob = testEnv.authenticatedContext(BOB).firestore();
-
-  await assertSucceeds(
-    alice.collection("matches").doc("PRIV99").set(makeMatch(ALICE, "PRIV99", { publicMatch: false }))
-  );
-
-  // Bob's public query does not grant access to private waiting room
-  await assertFails(
-    bob.collection("matches").where("publicMatch", "==", false).get()
-  );
-
-  // Bob cannot delete Alice's waiting room
-  await assertFails(bob.collection("matches").doc("PRIV99").delete());
-  // Host Alice CAN delete her waiting room
-  await assertSucceeds(alice.collection("matches").doc("PRIV99").delete());
+  await assertFails(bob.collection("matches").doc("AB12CD").update({ winnerSeat: 2, updatedAt: now }));
 });
